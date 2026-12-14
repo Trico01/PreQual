@@ -10,14 +10,19 @@ From: /home/shuaiy/PreQual_v1.0.8.simg
 #    - replaces the dtiQA code and /SUPPLEMENTAL with this repository's (prequal-a)
 #    - adds BEAST brain extraction in its own Python 3.12 venv. BEAST pins torch 2.8.0, whose
 #      wheels need glibc >= 2.28; Ubuntu 18.04 has 2.27, so torch is overridden to 2.5.1 (and
-#      torchvision to 0.20.1), the last release that runs on it. CPU torch by default.
+#      torchvision to 0.20.1), the last release that runs on it. CPU torch. Every package is
+#      pinned in venv/pip_install_beast_v1.txt to a version with a prebuilt wheel for glibc 2.17+
+#      (newer releases of some, e.g. blosc2, only have glibc 2.28 wheels and fail to compile here).
+#      Regenerate it with:
+#        uv pip compile <(echo "animal_brainmask @ <wheel URL>") --override <(printf 'torch==2.5.1\ntorchvision==0.20.1\n') \
+#          --python-version 3.12 --python-platform x86_64-manylinux_2_17 --only-binary :all: \
+#          --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
+#          --index-strategy unsafe-best-match --no-header --no-annotate -o venv/pip_install_beast_v1.txt
 #    - sets PREQUAL_BASE=v1.0.8, which makes the code use eddy_openmp/eddy_cuda9.1 and refuse
 #      Synb0-DisCo, TARDIS and gradient nonlinearity correction (not available on this base)
 #
 #  BUILD without root (from the repository root; the From: line must point at the v1.0.8 image):
-#      apptainer build --fakeroot prequal-a-v1.sif Singularity.v1
-#  For a CUDA torch for BEAST (only useful when running with --nv):
-#      APPTAINERENV_BEAST_TORCH_INDEX_URL=https://download.pytorch.org/whl/cu121 apptainer build --fakeroot ...
+#      apptainer build --fakeroot --ignore-fakeroot-command prequal-a-v1.sif Singularity.v1
 #  RUN: same as the v2 container (see README.md), e.g.
 #      apptainer run -e --contain -B /path/to/inputs:/INPUTS -B /path/to/outputs:/OUTPUTS -B /tmp:/tmp \
 #          prequal-a-v1.sif j --num_threads 4
@@ -26,6 +31,7 @@ From: /home/shuaiy/PreQual_v1.0.8.simg
 %files
     src/CODE                 /INSTALLERS/prequal-a/CODE
     src/SUPPLEMENTAL         /INSTALLERS/prequal-a/SUPPLEMENTAL
+    venv/pip_install_beast_v1.txt   /INSTALLERS/pip_install_beast_v1.txt
 
 %post
     set -e
@@ -42,13 +48,10 @@ From: /home/shuaiy/PreQual_v1.0.8.simg
     mkdir -p /data /nobackup /panfs
 
     # ---- BEAST brain extraction (github.com/schillkg/BEAST-brain-extraction) ----------------------
-    BEAST_WHEEL_URL="${BEAST_WHEEL_URL:-https://github.com/schillkg/BEAST-brain-extraction/releases/download/v0.1.2/animal_brainmask-0.1.2-py3-none-any.whl}"
-    BEAST_TORCH_INDEX_URL="${BEAST_TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
-
     # uv (static binary) and a uv-managed Python 3.12 stored inside the image
     mkdir -p /opt/uv
     wget -q -O /tmp/uv.tar.gz https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-musl.tar.gz
-    tar -xzf /tmp/uv.tar.gz -C /tmp
+    tar --no-same-owner -xzf /tmp/uv.tar.gz -C /tmp # a root-mapped (sudo-free) build can only own files as root
     mv /tmp/uv-x86_64-unknown-linux-musl/uv /opt/uv/uv
     rm -rf /tmp/uv.tar.gz /tmp/uv-x86_64-unknown-linux-musl
     export UV_PYTHON_INSTALL_DIR=/opt/uv-python
@@ -56,12 +59,11 @@ From: /home/shuaiy/PreQual_v1.0.8.simg
 
     mkdir -p /APPS/beast
     /opt/uv/uv venv --python 3.12 --python-preference only-managed /APPS/beast/venv
-    printf 'torch==2.5.1\ntorchvision==0.20.1\n' > /tmp/beast_overrides.txt
-    /opt/uv/uv pip install --python /APPS/beast/venv/bin/python \
-        --override /tmp/beast_overrides.txt \
-        --index-url "${BEAST_TORCH_INDEX_URL}" --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match \
-        "${BEAST_WHEEL_URL}"
-    rm -rf /tmp/beast_overrides.txt "${UV_CACHE_DIR}"
+    # Exactly the pinned packages (--no-deps: BEAST's own torch==2.8.0 pin is replaced by the list), prebuilt only
+    /opt/uv/uv pip install --python /APPS/beast/venv/bin/python --no-deps --only-binary :all: \
+        --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match \
+        -r /INSTALLERS/pip_install_beast_v1.txt
+    rm -rf "${UV_CACHE_DIR}"
     /APPS/beast/venv/bin/python -c "import torch, nnunetv2; print('beast venv ok, torch', torch.__version__)"
     /APPS/beast/venv/bin/beast --help > /dev/null
     chmod -R a+rX /APPS/beast /opt/uv-python

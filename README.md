@@ -32,7 +32,7 @@ Build from this repository (Apptainer, root permissions, see [Containerization](
 
 Without the v2 base image, `Singularity.v1` builds prequal-a on top of the prebuilt [PreQual v1.0.8 image](https://masi.vuse.vanderbilt.edu/PreQual/PreQual_v1.0.8.simg) (FSL 6.0.4, MRtrix3 3.0.3), and needs no root on clusters that allow `--fakeroot`. Edit its `From:` line to point at the image, then:
 
-    apptainer build --fakeroot prequal-a-v1.sif Singularity.v1
+    apptainer build --fakeroot --ignore-fakeroot-command prequal-a-v1.sif Singularity.v1
 
 That build adds BEAST (with torch 2.5.1, the newest that runs on the image's Ubuntu 18.04) and runs the same code with the v1.0.8 tools. Synb0-DisCo, TARDIS and `--correct_grad` are not available in it.
 
