@@ -1,0 +1,110 @@
+Bootstrap: localimage
+From: /home/shuaiy/PreQual_v1.0.8.simg
+
+# ============================================================================
+#  prequal-a-v1: the prequal-a code on top of the prebuilt PreQual v1.0.8 image
+#
+#  For when the v2 base image (neuro_base_with_ants.tar) is not available. The v1.0.8 image
+#  (Ubuntu 18.04, FSL 6.0.4, MRtrix3 3.0.3, ANTs, Python 3.6 dtiQA venv with the same package
+#  versions as v2) keeps its tools; this recipe
+#    - replaces the dtiQA code and /SUPPLEMENTAL with this repository's (prequal-a)
+#    - adds BEAST brain extraction in its own Python 3.12 venv. BEAST pins torch 2.8.0, whose
+#      wheels need glibc >= 2.28; Ubuntu 18.04 has 2.27, so torch is overridden to 2.5.1 (and
+#      torchvision to 0.20.1), the last release that runs on it. CPU torch by default.
+#    - sets PREQUAL_BASE=v1.0.8, which makes the code use eddy_openmp/eddy_cuda9.1 and refuse
+#      Synb0-DisCo, TARDIS and gradient nonlinearity correction (not available on this base)
+#
+#  BUILD without root (from the repository root; the From: line must point at the v1.0.8 image):
+#      apptainer build --fakeroot prequal-a-v1.sif Singularity.v1
+#  For a CUDA torch for BEAST (only useful when running with --nv):
+#      APPTAINERENV_BEAST_TORCH_INDEX_URL=https://download.pytorch.org/whl/cu121 apptainer build --fakeroot ...
+#  RUN: same as the v2 container (see README.md), e.g.
+#      apptainer run -e --contain -B /path/to/inputs:/INPUTS -B /path/to/outputs:/OUTPUTS -B /tmp:/tmp \
+#          prequal-a-v1.sif j --num_threads 4
+# ============================================================================
+
+%files
+    src/CODE                 /INSTALLERS/prequal-a/CODE
+    src/SUPPLEMENTAL         /INSTALLERS/prequal-a/SUPPLEMENTAL
+
+%post
+    set -e
+
+    # ---- prequal-a code: replace the v1.0.8 Python files, keep the v1.0.8 dtiQA venv ---------------
+    cp -f /INSTALLERS/prequal-a/CODE/dtiQA_v7/*.py /CODE/dtiQA_v7/
+    cp -f /INSTALLERS/prequal-a/CODE/run_dtiQA.sh /CODE/run_dtiQA.sh
+    cp -rf /INSTALLERS/prequal-a/SUPPLEMENTAL/. /SUPPLEMENTAL/
+    rm -rf /INSTALLERS/prequal-a
+    chmod +x /CODE/run_dtiQA.sh
+    chmod -R a+rX /CODE /SUPPLEMENTAL
+
+    # Mount points for cluster file systems (ACCRE binds /data, /nobackup, /panfs on request)
+    mkdir -p /data /nobackup /panfs
+
+    # ---- BEAST brain extraction (github.com/schillkg/BEAST-brain-extraction) ----------------------
+    BEAST_WHEEL_URL="${BEAST_WHEEL_URL:-https://github.com/schillkg/BEAST-brain-extraction/releases/download/v0.1.2/animal_brainmask-0.1.2-py3-none-any.whl}"
+    BEAST_TORCH_INDEX_URL="${BEAST_TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
+
+    # uv (static binary) and a uv-managed Python 3.12 stored inside the image
+    mkdir -p /opt/uv
+    wget -q -O /tmp/uv.tar.gz https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-musl.tar.gz
+    tar -xzf /tmp/uv.tar.gz -C /tmp
+    mv /tmp/uv-x86_64-unknown-linux-musl/uv /opt/uv/uv
+    rm -rf /tmp/uv.tar.gz /tmp/uv-x86_64-unknown-linux-musl
+    export UV_PYTHON_INSTALL_DIR=/opt/uv-python
+    export UV_CACHE_DIR=/tmp/uv-cache-build
+
+    mkdir -p /APPS/beast
+    /opt/uv/uv venv --python 3.12 --python-preference only-managed /APPS/beast/venv
+    printf 'torch==2.5.1\ntorchvision==0.20.1\n' > /tmp/beast_overrides.txt
+    /opt/uv/uv pip install --python /APPS/beast/venv/bin/python \
+        --override /tmp/beast_overrides.txt \
+        --index-url "${BEAST_TORCH_INDEX_URL}" --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match \
+        "${BEAST_WHEEL_URL}"
+    rm -rf /tmp/beast_overrides.txt "${UV_CACHE_DIR}"
+    /APPS/beast/venv/bin/python -c "import torch, nnunetv2; print('beast venv ok, torch', torch.__version__)"
+    /APPS/beast/venv/bin/beast --help > /dev/null
+    chmod -R a+rX /APPS/beast /opt/uv-python
+
+    # ---- Environment: added as its own file so the v1.0.8 environment (FSL, MRtrix3, ANTs) is kept -
+    cat > /.singularity.d/env/91-prequal-a.sh << 'EOF'
+export PREQUAL_BASE=v1.0.8
+export MPLBACKEND=Agg
+export MPLCONFIGDIR=/tmp/prequal_mpl
+export XDG_CACHE_HOME=/tmp/prequal_cache
+export XDG_RUNTIME_DIR=/tmp/prequal_runtime
+export TMPDIR=/tmp
+EOF
+    chmod 644 /.singularity.d/env/91-prequal-a.sh
+
+%runscript
+
+    mkdir -p "$MPLCONFIGDIR" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR" 2>/dev/null
+    chmod 700 "$XDG_RUNTIME_DIR" 2>/dev/null
+    cd /tmp # never run from the (possibly bound) home directory: MRtrix scripts default their scratch to the cwd
+    # With --nv, keep the host GL libraries away from Xvfb (see the v2 Singularity file), restore them for the pipeline
+    export PREQUAL_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
+    XVFB_LD_LIBRARY_PATH=$(printf '%s' "${LD_LIBRARY_PATH:-}" | tr ':' '\n' | grep -v '\.singularity\.d' | paste -sd: -)
+    LD_LIBRARY_PATH="$XVFB_LD_LIBRARY_PATH" xvfb-run -a --server-args="-screen 0 1600x1280x24 -ac" \
+        bash -c 'export LD_LIBRARY_PATH="$PREQUAL_LD_LIBRARY_PATH"; exec bash /CODE/run_dtiQA.sh /INPUTS /OUTPUTS "$@"' _ "$@"
+
+%test
+
+    test "$PREQUAL_BASE" = "v1.0.8"
+    /APPS/beast/venv/bin/beast --help > /dev/null
+    command -v eddy_openmp > /dev/null
+    command -v topup > /dev/null
+    command -v dwigradcheck > /dev/null
+    command -v antsRegistrationSyNQuick.sh > /dev/null
+    test -s /SUPPLEMENTAL/atlases/validate29/template_fa.nii.gz
+    test -s /SUPPLEMENTAL/topup_animal.cnf
+    /CODE/dtiQA_v7/venv/bin/python /CODE/dtiQA_v7/run_dtiQA.py --help > /dev/null
+
+%labels
+    Name prequal-a-v1
+    Base PreQual_v1.0.8.simg
+
+%help
+    prequal-a (animal diffusion MRI) on the PreQual v1.0.8 tools. Run like PreQual v2:
+        apptainer run -e --contain -B <inputs>:/INPUTS -B <outputs>:/OUTPUTS -B /tmp:/tmp prequal-a-v1.sif <i|j> [options]
+    Synb0-DisCo, TARDIS and --correct_grad are not available in this build.

@@ -101,6 +101,15 @@ class SharedVars():
         self.VERSION = '2.0.0'
         self.CREATION_DATE = 'October 28, 2026'
 
+        # prequal-a-v1: the same code run on the PreQual v1.0.8 image (Ubuntu 18.04, FSL 6.0.4, MRtrix3 3.0.3) with
+        # BEAST added (Singularity.v1). That image sets PREQUAL_BASE=v1.0.8. Its Synb0-DisCo and gradient tensor
+        # tools are the v1 versions, which this code does not call correctly, and it has no TARDIS, so those
+        # stages are refused (run_dtiQA.py).
+
+        self.LEGACY_BASE = os.environ.get('PREQUAL_BASE', '')
+        if self.LEGACY_BASE != '':
+            self.VERSION = '2.0.0 prequal-a on the PreQual {} image'.format(self.LEGACY_BASE)
+
     def apply_species(self, species):
 
         # Set the species-dependent defaults from SPECIES_PRESETS and return the preset (synb0, tardis, atlas and

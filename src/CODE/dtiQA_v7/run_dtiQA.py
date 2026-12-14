@@ -94,6 +94,14 @@ def main():
     species_preset = SHARED_VARS.apply_species(args.species)
     if species_preset is None:
         raise utils.DTIQAError('INVALID INPUT FOR --species PARAMETER: USE ONE OF {}. EXITING.'.format(', '.join(SHARED_VARS.SPECIES_PRESETS.keys())))
+    if SHARED_VARS.LEGACY_BASE != '':
+        # On the v1.0.8 image Synb0-DisCo, TARDIS and gradient nonlinearity correction cannot run (see vars.py):
+        # off unless asked for, and an error if asked for
+        for option, value in (('synb0', args.synb0), ('tardis', args.tardis), ('correct_grad', args.correct_grad)):
+            if value not in (None, 'off'):
+                raise utils.DTIQAError('--{} {} IS NOT AVAILABLE IN THE prequal-a CONTAINER BUILT ON THE PreQual {} IMAGE. USE --{} off OR THE v2 CONTAINER. EXITING.'.format(
+                    option, value, SHARED_VARS.LEGACY_BASE, option))
+        species_preset = dict(species_preset, synb0='off', tardis='off')
     for option in ('synb0', 'tardis', 'atlas', 'brain_mask'):
         if getattr(args, option) is None:
             setattr(args, option, species_preset[option])

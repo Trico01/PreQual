@@ -9,6 +9,7 @@ import sys
 import os
 import subprocess
 import glob
+import shutil
 
 import nibabel as nib
 import numpy as np
@@ -230,14 +231,20 @@ def eddy(eddy_input_dwi_file, eddy_input_bvals_file, eddy_input_bvecs_file, eddy
 
     # Determine version of eddy to run. FSL >= 6.0.6 ships eddy_cpu (multithreaded via --nthr)
     # and eddy_cuda (GPU, requires the container to be run with --nv). The old eddy_openmp and
-    # eddy_cuda<version> executables no longer exist.
+    # eddy_cuda<version> executables no longer exist. Older FSL (6.0.4 in the PreQual v1.0.8 image that the
+    # prequal-a-v1 container is built on) has only those: eddy_openmp (threads from OMP_NUM_THREADS, set in
+    # eddy_cmd below; no --nthr option) and eddy_cuda9.1/eddy_cuda8.0.
 
     if eddy_cuda_version:
-        eddy_exec = 'eddy_cuda'
+        eddy_exec = _first_on_path(['eddy_cuda', 'eddy_cuda9.1', 'eddy_cuda8.0'])
         thread_options = ''
-    else:
+    elif shutil.which('eddy_cpu') is not None:
         eddy_exec = 'eddy_cpu'
         thread_options = '--nthr={}'.format(SHARED_VARS.NUM_THREADS)
+    else:
+        eddy_exec = _first_on_path(['eddy_openmp'])
+        thread_options = ''
+    print('USING {}'.format(eddy_exec))
 
     # Set outputs
 
@@ -295,6 +302,13 @@ def eddy(eddy_input_dwi_file, eddy_input_bvals_file, eddy_input_bvecs_file, eddy
     print('FINISHED EDDY')
 
     return eddy_output_dwi_file, eddy_output_bvals_file, eddy_output_bvecs_file, eddy_mask_file, eddy_warning_str
+
+def _first_on_path(execs):
+
+    for exec_name in execs:
+        if shutil.which(exec_name) is not None:
+            return exec_name
+    raise utils.DTIQAError('NONE OF {} FOUND IN THE CONTAINER. EXITING.'.format(', '.join(execs)))
 
 def _zero_out_of_fov(dwi_file, index_file, dfield_prefix, work_dir, dilate=3):
 
