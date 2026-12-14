@@ -212,6 +212,12 @@ The outputs directory and configuration file can be created wherever makes the m
 
 ## Options
 
+**--species squirrel\_monkey/human**
+
+Species preset. It sets every default that depends on the species: the brain masking method (`--brain_mask`), the atlas (`--atlas`), whether the human-trained Synb0-DisCo (`--synb0`) and TARDIS (`--tardis`) run, the topup configuration, the N4 B-spline distance, the field of view of the tensor glyph page and the free water diffusivity. `human` gives the original PreQual values (bet, JHU atlas, Synb0-DisCo raw, TARDIS on, `topup.cnf`, MRtrix N4 default, 160/80 mm, 0.0030377 mm<sup>2</sup>/s). `squirrel_monkey` gives the prequal-a values (BEAST, VALiDATe29, Synb0-DisCo and TARDIS off, `topup_animal.cnf`, 30 mm, 60/30 mm, 0.0030377 mm<sup>2</sup>/s); see [Animal-specific settings to check](#animal-specific-settings-to-check-prequal-a). **The squirrel_monkey values are starting values derived from a 0.667 mm isotropic in vivo scan and should be tuned for your species, voxel size and protocol**; runs with this preset print a note saying so in the log and on the first PDF page. `--synb0`, `--tardis`, `--atlas` and `--brain_mask` given on the command line override the preset. The presets are defined in `SPECIES_PRESETS` in `src/CODE/dtiQA_v7/vars.py`; to add a species, copy the `squirrel_monkey` entry, change its values and add its atlas.
+
+Default = squirrel\_monkey
+
 **--bval\_threshold N**
 
 A non-negative integer threshold under which to consider a b-value to be zero. Useful when some MRI machines do not allow for more than one b0 volume to be acquired so some users acquire scans with extremely low b-values to be treated like b0 volumes. Setting this value to 0 results in no thresholding. Units = s/mm<sup>2</sup>. 
@@ -250,9 +256,9 @@ Default = on
 
 **--synb0 raw/stripped/off**
 
-Run `topup` with a synthetic b0 generated with the Synb0-DisCo deep-learning framework if no reverse phase encoded images are supplied and a raw or skull-stripped T1 image is supplied. If a raw T1 is given, it is skull-stripped with FreeSurfer's SynthStrip (`mri_synthstrip`) for the T1-to-b0 registration. Synb0-DisCo requires at least 24GB of RAM.
+Run `topup` with a synthetic b0 generated with the Synb0-DisCo deep-learning framework if no reverse phase encoded images are supplied and a raw or skull-stripped T1 image is supplied. If a raw T1 is given, it is skull-stripped with FreeSurfer's SynthStrip (`mri_synthstrip`) for the T1-to-b0 registration. Synb0-DisCo requires at least 24GB of RAM. **prequal-a:** Synb0-DisCo is trained on human brains registered to MNI space, so it is off for `--species squirrel_monkey`; acquire a reverse phase encoded scan for animal data.
 
-Default = raw
+Default = from `--species` (squirrel\_monkey: off, human: raw)
 
 **--topup\_first\_b0s\_only**
 
@@ -347,9 +353,9 @@ Default = off
 
 **--tardis on/off**
 
-Regenerate the superior and inferior brain slices that were cut off by the diffusion acquisition field of view with TARDIS, a conditional rectified-flow model from the MASI Lab. This requires `t1.nii.gz` in the inputs directory and is skipped (without error) when no T1 is supplied. The preprocessed data are not modified: TARDIS runs as an add-on stage on the final preprocessed data and writes its outputs to the TARDIS folder, on its model grid (the native in-plane lattice with 1 mm slices, so nothing is interpolated in-plane; 2x2x1 mm canonical RAS only if the brain does not fit 128x128 at native resolution) and on the native grid padded along the slice axis. Shells with at least 28 directions use the 30-direction FOD model (each such shell separately); otherwise the shell with the most directions (b <= 1500 preferred, at least 6 directions) uses the 6-direction tensor model. If no shell qualifies, the stage is skipped with a warning in the PDF. A slice counts as acquired only if at least 90% of its brain voxels have signal in every volume, so the top and bottom slices that end up partly cut off when eddy aligns several scans with different coverage are regenerated too; the PDF and `TARDIS/fov_slices.csv` report the valid fraction of each such slice. The result is written like PreQual's own output: `TARDIS/PREPROCESSED/dwmri_extended.nii.gz` with `.bval`/`.bvec` (one synthetic DWI with a constant b0 and every processed shell, on the native grid padded along the slice axis), `TARDIS/TENSOR` and `TARDIS/SCALARS` (tensor, FA, MD, AD, RD and V1 fit on it with the same commands as PreQual), `TARDIS/COMPOSITE` (PreQual maps where acquired, TARDIS maps where regenerated), `TARDIS/MODEL_SPACE` and `TARDIS/LOGS`; see [Outputs](OUTPUTS.md). Runs on the GPU when the container is started with `--nv`, otherwise on the CPU, which can take tens of minutes. The results are visualized in the PDF: a mid-coronal view showing where the acquired FOV ends, followed by the regenerated axial FA slices of each end beside the corresponding T1 slices (every slice for extensions up to 10 mm, every 2 mm up to 20 mm, every 3 mm beyond that).
+Regenerate the superior and inferior brain slices that were cut off by the diffusion acquisition field of view with TARDIS, a conditional rectified-flow model from the MASI Lab. This requires `t1.nii.gz` in the inputs directory and is skipped (without error) when no T1 is supplied. The preprocessed data are not modified: TARDIS runs as an add-on stage on the final preprocessed data and writes its outputs to the TARDIS folder, on its model grid (the native in-plane lattice with 1 mm slices, so nothing is interpolated in-plane; 2x2x1 mm canonical RAS only if the brain does not fit 128x128 at native resolution) and on the native grid padded along the slice axis. Shells with at least 28 directions use the 30-direction FOD model (each such shell separately); otherwise the shell with the most directions (b <= 1500 preferred, at least 6 directions) uses the 6-direction tensor model. If no shell qualifies, the stage is skipped with a warning in the PDF. A slice counts as acquired only if at least 90% of its brain voxels have signal in every volume, so the top and bottom slices that end up partly cut off when eddy aligns several scans with different coverage are regenerated too; the PDF and `TARDIS/fov_slices.csv` report the valid fraction of each such slice. The result is written like PreQual's own output: `TARDIS/PREPROCESSED/dwmri_extended.nii.gz` with `.bval`/`.bvec` (one synthetic DWI with a constant b0 and every processed shell, on the native grid padded along the slice axis), `TARDIS/TENSOR` and `TARDIS/SCALARS` (tensor, FA, MD, AD, RD and V1 fit on it with the same commands as PreQual), `TARDIS/COMPOSITE` (PreQual maps where acquired, TARDIS maps where regenerated), `TARDIS/MODEL_SPACE` and `TARDIS/LOGS`; see [Outputs](OUTPUTS.md). Runs on the GPU when the container is started with `--nv`, otherwise on the CPU, which can take tens of minutes. The results are visualized in the PDF: a mid-coronal view showing where the acquired FOV ends, followed by the regenerated axial FA slices of each end beside the corresponding T1 slices (every slice for extensions up to 10 mm, every 2 mm up to 20 mm, every 3 mm beyond that). **prequal-a:** the TARDIS models are trained on human brains, so it is off for `--species squirrel_monkey`.
 
-Default = on
+Default = from `--species` (squirrel\_monkey: off, human: on)
 
 **--improbable_mask on/off**
 
@@ -363,9 +369,21 @@ Visualize either tensors or principal eigenvectors in the QA document.
 
 Default = tensor
 
+**--atlas name**
+
+Atlas used for the ROI statistics, the FA ROI page and the orientation checks: a folder in `/SUPPLEMENTAL/atlases` (`src/SUPPLEMENTAL/atlases` in the repository). `validate29` is the VALiDATe29 squirrel monkey atlas, whose images must be added before building (see `src/SUPPLEMENTAL/atlases/validate29/README.md`, which also describes how to add an atlas for another species). `jhu` is the JHU ICBM-DTI-81 human white matter atlas of the original PreQual. The pipeline stops at the start if a required atlas file is missing.
+
+Default = from `--species` (squirrel\_monkey: validate29, human: jhu)
+
+**--brain\_mask beast/bet**
+
+Method for every brain mask in the pipeline (eddy mask, prenormalization, N4, the final `PREPROCESSED/mask.nii.gz` and the PDF), computed on an average b0. `beast` is [BEAST](https://github.com/schillkg/BEAST-brain-extraction), an nnU-Net brain extraction model for multiple species and contrasts, run on the GPU when the container is started with `--nv` and on the CPU otherwise. `bet` is FSL `bet -f 0.25 -R`, tuned for human brains. BEAST needs true voxel sizes in the header.
+
+Default = from `--species` (squirrel\_monkey: beast, human: bet)
+
 **--atlas\_reg\_type FA/b0**
 
-Perform JHU white matter atlas registration to the subject by either deformably registering the subject's FA map or average b0 to the MNI FA or T2 template, respectively. Empirically, the FA approach tends to be more accurate for white matter whereas the b0 approach tends to be more accurate globally. The b0 approach is more robust for acquisitions with low shells (i.e., b < 500 s/mm<sup>2</sup>) or poor masking that result in the inclusion of a lot of facial structure.
+Perform atlas registration to the subject by either deformably registering the subject's FA map or average b0 to the atlas FA or b0/T2 template, respectively. Empirically, the FA approach tends to be more accurate for white matter whereas the b0 approach tends to be more accurate globally. The b0 approach is more robust for acquisitions with low shells (i.e., b < 500 s/mm<sup>2</sup>) or poor masking that result in the inclusion of a lot of facial structure.
 
 Default = FA
 
@@ -446,6 +464,32 @@ Default = sess
 * No b0 drift correction is performed.
 
 * We use the fit tensor model primarily for QA. If b-values less than 500 s/mm<sup>2</sup> or greater than 1500 s/mm<sup>2</sup> are present, we suggest careful review of the fit prior to use for non-QA purposes.
+
+### Animal-specific settings to check (prequal-a)
+
+Some settings are in millimetres or assume in vivo tissue. `--species squirrel_monkey` (the default) sets them for a 0.667 mm isotropic, in vivo squirrel monkey scan, and `--species human` back to the original PreQual values. **The squirrel monkey values are starting values: check and tune them for your species, voxel size and protocol.** Apart from choosing the preset they have no command-line option; change them in `SPECIES_PRESETS` in `src/CODE/dtiQA_v7/vars.py` and in the topup files below before building the container (or bind your edited copy over the file in the container). The only per-run override is `--extra_topup_args` for single topup entries, e.g. `--extra_topup_args=--warpres=8,6,5,4,4,2,1.5,1.5,1.5`.
+
+| Setting | Where | squirrel_monkey value | human value | How to choose |
+|---|---|---|---|---|
+| topup warp knot spacing `--warpres` | `src/SUPPLEMENTAL/topup_animal.cnf` | 6.67,5.33,4.67,4,3.33,2,1.33,1.33,1.33 mm | 20,16,14,12,10,6,4,4,4 mm (`topup.cnf`) | Human values x (your voxel size / 2 mm), so each level spans the same number of voxels |
+| topup smoothing `--fwhm` | same | 2.67,2,1.33,1,1,0.67,0.33,0,0 mm | 8,6,4,3,3,2,1,0,0 mm | Same scaling. `--lambda` may also need tuning |
+| N4 B-spline distance (only with `--correct_bias on`) | `SPECIES_PRESETS` in `vars.py`, `bias_spline_dist` | 30 mm | 100 mm (MRtrix default) | Smaller than the brain (squirrel monkey brain about 50 mm long) |
+| Tensor glyph page field of view | `SPECIES_PRESETS`, `glyph_fov` | 60, 30 mm | 160, 80 mm | About the brain size, and half of it for the zoomed view |
+| Free water diffusivity | `SPECIES_PRESETS`, `adc_water` | 0.0030377 mm<sup>2</sup>/s | same | Water at 37 &deg;C, right in vivo. Lower it for ex vivo data: it sets the MD page color scale and flags tensors above 3x this value |
+
+Check the result of the topup settings by comparing the raw and preprocessed b0s on the preprocessing page of the PDF.
+
+### Orientation checks (prequal-a)
+
+PreQual never reorients images. FSL and MRtrix work in voxel order with the header transform, the phase encoding axis (`i`/`j`) refers to voxel axes, and the b-vectors are read in the FSL voxel convention. Everything therefore depends on the headers describing the anatomy correctly and on the b-vectors matching them. Animal data often break this: an animal scanned prone or in sphinx position may be stored as a supine human (anterior and superior swapped), and voxel sizes are sometimes scaled by 10 to look human-sized. Fix such headers before running PreQual; if a fix flips the handedness of the header transform, flip the x component of the b-vectors too. The pipeline checks for these problems and lists any finding as a warning on the first PDF page, with details in `STATS/orientation_check.txt`:
+
+1. Header orientation: the anatomical direction each voxel axis points to per the header, voxel size and obliquity of every input, and whether the diffusion scans share one orientation and voxel grid.
+2. Axis labels: whether the brain's proportions (overall size factored out) along the header axes match the atlas better after swapping axes, the signature of a mislabelled orientation. A field of view that cuts off part of the brain can also trigger this.
+3. Registration rotation: the rotation in the affine part of the subject-to-atlas registration (`atlas_registration_rotation_deg`). More than 30 degrees means a mislabelled header or a failed registration.
+
+Whether the b-vectors match the image frame is shown, as in the original PreQual, on the gradient check page of the PDF (`dwigradcheck`) and the tensor glyph page.
+
+The checks cannot detect a left-right flip of the whole head; confirm it once per protocol with a fiducial or a known asymmetry.
 
 ## Pipeline Processing Steps
 

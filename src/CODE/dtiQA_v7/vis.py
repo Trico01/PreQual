@@ -63,7 +63,9 @@ def vis_title(dwi_files, t1_file, pe_axis, pe_dirs, readout_times, use_topup, us
         '- Run TARDIS FOV Extension: {}\n'
         '- Mask Improbable Voxels: {}\n'
         '- Glyph Visualization Type: {}\n'
-        '- Atlas Registration Type: {}\n'
+        '- Species Preset: {}\n'
+        '- Atlas / Registration Type: {} / {}\n'
+        '- Brain Mask: {}\n'
         '- Split Outputs: {}\n'
         '- Keep Intermediates: {}\n'
         .format(params['bval_threshold'],
@@ -84,7 +86,10 @@ def vis_title(dwi_files, t1_file, pe_axis, pe_dirs, readout_times, use_topup, us
                 params.get('use_tardis_user', False),
                 params['improbable_mask'],
                 params['glyph_type'],
+                params.get('species', SHARED_VARS.SPECIES),
+                params.get('atlas', SHARED_VARS.ATLAS_NAME),
                 params['atlas_reg_type'],
+                params.get('brain_mask', SHARED_VARS.MASK_METHOD),
                 params['split_outputs'],
                 params['keep_intermediates']))
 
@@ -1054,6 +1059,9 @@ def vis_fa_stats(roi_names, roi_med_fa, fa_file, atlas_ants_fa_file, vis_dir, fo
 
     atlas_slices, atlas_vox_dim, _, _ = utils.slice_nii(atlas_ants_fa_file, custom_aff=fa_aff, center_vol_file=center_vol_file) # Using fa affine because atlas has been registered to fa and should have voxel correspondence with same affine, but ants seems to have some rounding error. Only a problem on edge cases (i.e. rotated 45° exactly)
 
+    atlas_img, _, _ = utils.load_nii(atlas_ants_fa_file)
+    label_max = max(float(np.nanmax(atlas_img)), 1.0) # color range spans the label values, which need not be contiguous 1..N
+
     overlay_colormap = mcm.jet
     overlay_colormap.set_under('k', alpha=0)
 
@@ -1067,7 +1075,7 @@ def vis_fa_stats(roi_names, roi_med_fa, fa_file, atlas_ants_fa_file, vis_dir, fo
 
     plt.subplot(3, 2, 2)
     utils.plot_slice(slices=fa_slices, img_dim=0, offset_index=0, vox_dim=fa_vox_dim, img_min=0, img_max=1)
-    utils.plot_slice(slices=atlas_slices, img_dim=0, offset_index=0, vox_dim=atlas_vox_dim, img_min=1, img_max=len(roi_names), alpha=0.5, cmap=overlay_colormap)
+    utils.plot_slice(slices=atlas_slices, img_dim=0, offset_index=0, vox_dim=atlas_vox_dim, img_min=1, img_max=label_max, alpha=0.5, cmap=overlay_colormap)
     if fov_markers is not None:
         utils.plot_fov_line(fov_markers[0], img_dim=0, offset_index=0, vox_dim=fa_vox_dim)
     plt.title('FA ROI Alignment{}'.format('' if fov is None else '\n(blue line: TARDIS FOV extension starts)'), fontsize=SHARED_VARS.TITLE_FONTSIZE if fov is None else SHARED_VARS.LABEL_FONTSIZE)
@@ -1075,14 +1083,14 @@ def vis_fa_stats(roi_names, roi_med_fa, fa_file, atlas_ants_fa_file, vis_dir, fo
 
     plt.subplot(3, 2, 4)
     utils.plot_slice(slices=fa_slices, img_dim=1, offset_index=0, vox_dim=fa_vox_dim, img_min=0, img_max=1)
-    utils.plot_slice(slices=atlas_slices, img_dim=1, offset_index=0, vox_dim=atlas_vox_dim, img_min=1, img_max=len(roi_names), alpha=0.5, cmap=overlay_colormap)
+    utils.plot_slice(slices=atlas_slices, img_dim=1, offset_index=0, vox_dim=atlas_vox_dim, img_min=1, img_max=label_max, alpha=0.5, cmap=overlay_colormap)
     if fov_markers is not None:
         utils.plot_fov_line(fov_markers[0], img_dim=1, offset_index=0, vox_dim=fa_vox_dim)
     plt.ylabel('Coronal', fontsize=SHARED_VARS.LABEL_FONTSIZE)
 
     plt.subplot(3, 2, 6)
     utils.plot_slice(slices=fa_slices, img_dim=2, offset_index=0, vox_dim=fa_vox_dim, img_min=0, img_max=1)
-    utils.plot_slice(slices=atlas_slices, img_dim=2, offset_index=0, vox_dim=atlas_vox_dim, img_min=1, img_max=len(roi_names), alpha=0.5, cmap=overlay_colormap)
+    utils.plot_slice(slices=atlas_slices, img_dim=2, offset_index=0, vox_dim=atlas_vox_dim, img_min=1, img_max=label_max, alpha=0.5, cmap=overlay_colormap)
     if fov_markers is not None:
         utils.plot_fov_frame(fov_markers[1], offset_index=0)
     plt.ylabel('Axial', fontsize=SHARED_VARS.LABEL_FONTSIZE)
@@ -1145,12 +1153,12 @@ def vis_glyphs(tensor_file, v1_file, fa_file, cc_center_voxel, vis_dir, glyph_ty
     # xvfb; _mrview_env() keeps it away from the host GL libraries that singularity --nv injects.
 
     for i in planes:
-        vis_cmd = '{}mrview -load {} {} {} {} -mode 1 -plane {} -fov 160 -voxel {} -focus 0 -size 1200,1200 -capture.folder {} -capture.prefix {} -capture.grab -noannotations -exit -nthreads {}'.format(
-            _mrview_env(), fa_file, glyph_load_str, glyph_file, fov_overlay_str, i, cc_center_voxel_str, temp_dir, planes[i], SHARED_VARS.NUM_THREADS-1
+        vis_cmd = '{}mrview -load {} {} {} {} -mode 1 -plane {} -fov {} -voxel {} -focus 0 -size 1200,1200 -capture.folder {} -capture.prefix {} -capture.grab -noannotations -exit -nthreads {}'.format(
+            _mrview_env(), fa_file, glyph_load_str, glyph_file, fov_overlay_str, i, SHARED_VARS.GLYPH_FOV[0], cc_center_voxel_str, temp_dir, planes[i], SHARED_VARS.NUM_THREADS-1
         )
         utils.run_cmd(vis_cmd) # will save as '<planes[i]>0000.png'
-        vis_zoom_cmd = '{}mrview -load {} {} {} {} -mode 1 -plane {} -fov 80 -voxel {} -focus 0 -size 1200,1200 -capture.folder {} -capture.prefix {} -capture.grab -noannotations -exit -nthreads {}'.format(
-            _mrview_env(), fa_file, glyph_load_str, glyph_file, fov_overlay_str, i, cc_center_voxel_str, temp_dir, '{}_zoom'.format(planes[i]), SHARED_VARS.NUM_THREADS-1 # will save as 'planes[i]_zoom0000.png'
+        vis_zoom_cmd = '{}mrview -load {} {} {} {} -mode 1 -plane {} -fov {} -voxel {} -focus 0 -size 1200,1200 -capture.folder {} -capture.prefix {} -capture.grab -noannotations -exit -nthreads {}'.format(
+            _mrview_env(), fa_file, glyph_load_str, glyph_file, fov_overlay_str, i, SHARED_VARS.GLYPH_FOV[1], cc_center_voxel_str, temp_dir, '{}_zoom'.format(planes[i]), SHARED_VARS.NUM_THREADS-1 # will save as 'planes[i]_zoom0000.png'
         )
         utils.run_cmd(vis_zoom_cmd)
 
@@ -1295,8 +1303,12 @@ def _methods_strs(use_topup, use_synb0, params):
     r.append('[{}] Lauzon, C. B. et al. (2013). Simultaneous analysis and quality assurance for diffusion tensor imaging. PloS one, 8(4).'.format(c))
     c += 1
 
-    s.append('The brain parenchyma without CSF were masked in a restrictive manner by using an eroded brain mask generated on the average b0 image using the bet2 function included with FSL [{}].'.format(c))
-    r.append('[{}] Smith, S. M. (2002). Fast robust automated brain extraction. Human brain mapping, 17(3), 143-155.'.format(c))
+    if params.get('brain_mask', SHARED_VARS.MASK_METHOD) == 'beast':
+        s.append('The brain parenchyma without CSF were masked in a restrictive manner by using an eroded brain mask generated on the average b0 image using BEAST, a deep learning brain extraction method for multiple species and contrasts [{}].'.format(c))
+        r.append('[{}] BEAST: Brain Extraction Across Species and Types. github.com/schillkg/BEAST-brain-extraction.'.format(c))
+    else:
+        s.append('The brain parenchyma without CSF were masked in a restrictive manner by using an eroded brain mask generated on the average b0 image using the bet2 function included with FSL [{}].'.format(c))
+        r.append('[{}] Smith, S. M. (2002). Fast robust automated brain extraction. Human brain mapping, 17(3), 143-155.'.format(c))
     c += 1
 
     s.append('Then, the tensor fits of the masked data were backpropagated through the diffusion model to reconstruct the original diffusion signal.')
@@ -1307,13 +1319,14 @@ def _methods_strs(use_topup, use_synb0, params):
     r.append('[{}] Westin, C. F. (1997). Geometrical diffusion measures for MRI from tensor basis analysis. Proc. ISMRM\'97.'.format(c+1))
     c += 2
     
-    s.append('The ICBM FA MNI atlas with 48 white matter tract labels provided with FSL were then non-rigidly registered to the subject\'s FA image with the ANTs software package [{}][{}][{}][{}].'.format(c, c+1, c+2, c+3))
-    s.append('The average FA for each tract was then quantified and assessed for physiologic congruence.')
-    r.append('[{}] Mori, S. et al. (2005). MRI atlas of human white matter. Elsevier.'.format(c))
-    r.append('[{}] Wakana, S. et al. (2007). Reproducibility of quantitative tractography methods applied to cerebral white matter. Neuroimage, 36(3), 630-644.'.format(c+1))
-    r.append('[{}] Hua, K. et al. (2008). Tract probability maps in stereotaxic spaces: analyses of white matter anatomy and tract-specific quantification. Neuroimage, 39(1), 336-347.'.format(c+2))
-    r.append('[{}] Avants, B. B. et al. (2008). Symmetric diffeomorphic image registration with cross-correlation: evaluating automated labeling of elderly and neurodegenerative brain. Medical image analysis, 12(1), 26-41.'.format(c+3))
-    c += 4
+    atlas_refs = ''.join(['[{}]'.format(c + k) for k in range(len(SHARED_VARS.ATLAS_CITATIONS) + 1)])
+    s.append('The labels of the {} were then non-rigidly registered to the subject\'s {} image with the ANTs software package {}.'.format(SHARED_VARS.ATLAS_DESCRIPTION, 'FA' if params['atlas_reg_type'] == 'FA' else 'average b0', atlas_refs))
+    s.append('The average FA for each label was then quantified and assessed for physiologic congruence.')
+    for citation in SHARED_VARS.ATLAS_CITATIONS:
+        r.append('[{}] {}'.format(c, citation))
+        c += 1
+    r.append('[{}] Avants, B. B. et al. (2008). Symmetric diffeomorphic image registration with cross-correlation: evaluating automated labeling of elderly and neurodegenerative brain. Medical image analysis, 12(1), 26-41.'.format(c))
+    c += 1
 
     s.append('Lastly, the gradient orientations were visualized and checked using the dwigradcheck script included with MRTrix [{}].'.format(c))
     r.append('[{}] Jeurissen, B. et al. (2014). Automated correction of improperly rotated diffusion gradient orientations in diffusion weighted MRI. Medical image analysis, 18(7), 953-962.'.format(c))

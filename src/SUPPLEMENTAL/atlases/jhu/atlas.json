@@ -1,0 +1,9 @@
+{
+    "description": "ICBM-DTI-81 (JHU) human white matter atlas with 48 tract labels",
+    "center_labels": [3, 5],
+    "citations": [
+        "Mori, S. et al. (2005). MRI atlas of human white matter. Elsevier.",
+        "Wakana, S. et al. (2007). Reproducibility of quantitative tractography methods applied to cerebral white matter. Neuroimage, 36(3), 630-644.",
+        "Hua, K. et al. (2008). Tract probability maps in stereotaxic spaces: analyses of white matter anatomy and tract-specific quantification. Neuroimage, 39(1), 336-347."
+    ]
+}

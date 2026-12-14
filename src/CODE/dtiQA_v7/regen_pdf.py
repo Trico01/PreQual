@@ -40,11 +40,17 @@ def main():
     parser = ap.ArgumentParser(description='Regenerate the brain-figure pages of the PreQual QA PDF from a finished output directory (for checking the visualization code). Writes <out_dir>/PDF_CHECK/dtiQA_check.pdf.')
     parser.add_argument('out_dir', help='A finished PreQual OUTPUTS directory (with PREPROCESSED, TENSOR, SCALARS, STATS and EDDY folders)')
     parser.add_argument('--in_dir', metavar='path', default='', help='The INPUTS directory of that run (dtiQA_config.csv and the raw scans). Used for the raw columns of the preprocessing page; without it the CHECKED folder is used if it was kept, otherwise only the preprocessed column is drawn')
+    parser.add_argument('--species', metavar='squirrel_monkey/human', default=SHARED_VARS.DEFAULT_SPECIES, help='Species preset the run used: sets the tensor glyph page field of view, the free water diffusivity and the default atlas (default = {})'.format(SHARED_VARS.DEFAULT_SPECIES))
+    parser.add_argument('--atlas', metavar='name', default=None, help='Atlas the run used (a folder in /SUPPLEMENTAL/atlases); sets the labels that center the tensor glyph page (default = from --species)')
     parser.add_argument('--glyph_type', metavar='tensor/vector', default='tensor', help='Glyph type for the tensor page (default = tensor)')
     parser.add_argument('--num_threads', metavar='N', default=1, help='Number of threads for mrview and tensor2metric (default = 1)')
     parser.add_argument('--tardis_py', metavar='path', default='', help='Python interpreter with nibabel for building missing TARDIS composites (default = $TARDIS_HOME/venv/bin/python)')
     parser.add_argument('--composite_script', metavar='path', default='', help='006_composite_outputs.py to use for missing composites (default = the copy in this checkout, else $TARDIS_HOME)')
     args = parser.parse_args()
+    if SHARED_VARS.apply_species(args.species) is None:
+        raise utils.DTIQAError('INVALID INPUT FOR --species PARAMETER: USE ONE OF {}.'.format(', '.join(SHARED_VARS.SPECIES_PRESETS.keys())))
+    if args.atlas is not None:
+        SHARED_VARS.set_atlas(args.atlas)
 
     out_dir = os.path.abspath(args.out_dir)
     if not os.path.isdir(out_dir):
@@ -153,11 +159,7 @@ def main():
             roi_med_fa.append(float(roi_val))
 
     atlas2subj_img, _, _ = utils.load_nii(atlas2subj_file, ndim=3)
-    cc_genu_val = 3 # taken from label.txt
-    cc_splenium_val = 5
-    cc_index = np.logical_or(atlas2subj_img == cc_genu_val, atlas2subj_img == cc_splenium_val)
-    cc_locs = np.column_stack(np.where(cc_index))
-    cc_center_voxel = (np.nanmean(cc_locs[:, 0]), np.nanmean(cc_locs[:, 1]), np.nanmean(cc_locs[:, 2]))
+    cc_center_voxel = utils.atlas_center_voxel(atlas2subj_img, SHARED_VARS.ATLAS_CENTER_LABELS)
 
     # TARDIS COMPOSITES: BUILD THEM IF THIS RUN PREDATES THEM, THEN LOAD THEM
 

@@ -1,0 +1,7 @@
+{
+    "description": "VALiDATe29 squirrel monkey brain atlas (in vivo FA template, white matter labels)",
+    "center_labels": [20, 21],
+    "citations": [
+        "Schilling, K. G. et al. (2017). The VALiDATe29 MRI based multi-channel atlas of the squirrel monkey brain. Neuroinformatics, 15(4), 321-331."
+    ]
+}

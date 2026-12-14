@@ -12,7 +12,7 @@ From: /nfs2/harmonization/singularities/neuro_base_with_ants.tar
 #  This recipe adds what PreQual needs on top of that:
 #    - Convert3D (c3d_affine_tool, used by Synb0-DisCo)
 #    - TARDIS FOV extension (scripts from Containers_Gaurav/TARDIS, checkpoints from models/tardis/)
-#    - four uv-managed Python venvs (dtiQA, Synb0-DisCo, gradtensor, TARDIS)
+#    - five uv-managed Python venvs (dtiQA, Synb0-DisCo, gradtensor, TARDIS, BEAST)
 #    - xvfb + ghostscript for PDF generation
 #    - the PreQual source from this repository (build context = repo root)
 #
@@ -173,6 +173,20 @@ From: /nfs2/harmonization/singularities/neuro_base_with_ants.tar
     done
     chmod +x /APPS/tardis/*.sh /APPS/tardis/*.py
 
+    # BEAST brain extraction (github.com/schillkg/BEAST-brain-extraction): Python 3.12, nnU-Net v2 + torch, model
+    # weights inside the wheel (runs offline). Used for every brain mask (--brain_mask beast, default). Picks the
+    # GPU when the container is run with --nv. TORCH_INDEX_URL selects a CPU-only torch as for TARDIS.
+    BEAST_WHEEL_URL="${BEAST_WHEEL_URL:-https://github.com/schillkg/BEAST-brain-extraction/releases/download/v0.1.2/animal_brainmask-0.1.2-py3-none-any.whl}"
+    mkdir -p /APPS/beast
+    cd /APPS/beast
+    rm -rf venv
+    uv venv --python 3.12 venv
+    if [ -n "${TORCH_INDEX_URL:-}" ]; then
+        uv pip install --python venv/bin/python torch==2.8.0 --index-url "${TORCH_INDEX_URL}"
+    fi
+    uv pip install --python venv/bin/python "${BEAST_WHEEL_URL}"
+    venv/bin/beast --help > /dev/null
+
     # ---- Permissions -------------------------------------------------------------------------
     chmod +x /CODE/run_dtiQA.sh
     chmod 755 /INPUTS /SUPPLEMENTAL /APPS /CODE
@@ -210,6 +224,7 @@ From: /nfs2/harmonization/singularities/neuro_base_with_ants.tar
     /APPS/gradtensor/gradvenv/bin/python -c "import dipy, nibabel, scipy, joblib"
     /APPS/gradtensor/gradvenv/bin/python /APPS/gradtensor/apply_gradtensor_to_b.py --help > /dev/null
     /APPS/tardis/venv/bin/python -c "import torch, dipy, nibabel"
+    /APPS/beast/venv/bin/beast --help > /dev/null
     test -s /APPS/tardis/checkpoints/flow_difov_2d_basegd_multiB_best.pt
     test -s /APPS/tardis/checkpoints/flow_difov_2d_multicond_t1_best.pt
     for t in mrgrid transformconvert mrtransform dwi2response dwi2fod sh2peaks convert_xfm flirt; do command -v "$t" > /dev/null; done

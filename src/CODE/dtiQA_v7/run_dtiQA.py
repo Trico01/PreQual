@@ -28,13 +28,14 @@ def main():
     parser.add_argument('in_dir', help='A path to the INPUTS directory that must contain dtiQA_config.csv')
     parser.add_argument('out_dir', help='A path to the OUTPUTS directory')
     parser.add_argument('pe_axis', help='Phase encoding axis (direction agnostic) (i.e. i or j)')
+    parser.add_argument('--species', metavar='squirrel_monkey/human', default=SHARED_VARS.DEFAULT_SPECIES, help='Species preset for the species-dependent defaults: brain masking, atlas, Synb0-DisCo, TARDIS, topup settings, N4 spline distance, tensor glyph page field of view and free water diffusivity (see SPECIES_PRESETS in vars.py). human = the original PreQual values. squirrel_monkey = prequal-a starting values derived from a 0.667 mm squirrel monkey scan, which should be tuned for your data. --synb0, --tardis, --atlas and --brain_mask override the preset (default = {})'.format(SHARED_VARS.DEFAULT_SPECIES))
     parser.add_argument('--bval_threshold', metavar='N', default='50', help='Non-negative integer threshold under which to consider a b-value to be 0 (default = 50)')
     parser.add_argument('--nonzero_shells', metavar='s1,s2,...,sn/auto', default='auto', help='Comma separated list of positive integers indicating nonzero shells for SNR/CNR analysis when there are more unique b-values than shells determined by eddy or automatically determine shells by rounding to nearest 100 (default = auto)')
     parser.add_argument('--denoise', metavar='on/off', default='on', help='Denoise images prior to preprocessing (default = on)')
     parser.add_argument('--degibbs', metavar='on/off', default='off', help='Remove Gibbs ringing artifacts from MRI images (default = off)')
     parser.add_argument('--rician', metavar='on/off', default='off', help='Perform Rician noise correction with method of moments (default = off)')
     parser.add_argument('--prenormalize', metavar='on/off', default='on', help='Normalize intensity distributions before preprocessing (default = on)')
-    parser.add_argument('--synb0', metavar='raw/stripped/off', default='raw', help='Run topup with a synthetic b0 generated with Synb0-DisCo if no reverse phase encoded images are supplied and a raw or skull stripped T1 is supplied (default = raw)')
+    parser.add_argument('--synb0', metavar='raw/stripped/off', default=None, help='Run topup with a synthetic b0 generated with Synb0-DisCo if no reverse phase encoded images are supplied and a raw or skull stripped T1 is supplied. Synb0-DisCo is trained on human brains registered to MNI space (default = from --species: raw for human, off for squirrel_monkey)')
     parser.add_argument('--topup_first_b0s_only', action='store_true', help='Run topup with only the first b0 of each image when images have >1 b0 volume (default = run with ALL b0 volumes)')
     parser.add_argument('--extra_topup_args', metavar='string', default='', help='Extra arguments to pass to topup as a list separated by +\'s with no spaces (i.e., --extra_topup_args=--scale=1+--regrid=0)')
     parser.add_argument('--eddy_cuda', metavar='on/off', default='off', help='Run eddy with NVIDIA GPU acceleration (eddy_cuda, requires the container to be run with --nv) or on the CPU only (eddy_cpu). The legacy values 8.0 and 9.1 are treated as on (default = off)')
@@ -45,11 +46,13 @@ def main():
     parser.add_argument('--correct_bias', metavar='on/off', default='off', help='Perform N4 bias field correction as implemented in ANTS (default = off)')
     parser.add_argument('--improbable_mask', metavar='on/off', default='off', help='Create an additional mask on the preprocessed data that omits voxels where the minimum b0 signal is smaller than the minimum diffusion weighted signal (default = on)')
     parser.add_argument('--glyph_type', metavar='tensor/vector', default='tensor', help='In the QA document, visualize the tensor model either as glyphs of the full tensors or as glyphs of the principal eigenvector (default = tensor)')
-    parser.add_argument('--atlas_reg_type', metavar='FA/b0', default='FA', help='Register to the JHU atlas by using the subject FA map or the subject average preprocessed b0 (default = FA)')
+    parser.add_argument('--atlas', metavar='name', default=None, help='Atlas for the ROI statistics and the orientation checks: a folder in /SUPPLEMENTAL/atlases (validate29 = VALiDATe29 squirrel monkey, jhu = JHU human white matter) (default = from --species: jhu for human, validate29 for squirrel_monkey)')
+    parser.add_argument('--atlas_reg_type', metavar='FA/b0', default='FA', help='Register to the atlas by using the subject FA map or the subject average preprocessed b0 (default = FA)')
+    parser.add_argument('--brain_mask', metavar='beast/bet', default=None, help='Brain masking method for every mask in the pipeline: BEAST (deep learning, animal and human) or FSL bet (human) (default = from --species: bet for human, beast for squirrel_monkey)')
     parser.add_argument('--split_outputs', action='store_true', help='Split preprocessed output to match structure of input files (default = do NOT split)')
     parser.add_argument('--keep_intermediates', action='store_true', help='Keep intermediate copies of data (default = do NOT keep)')
     parser.add_argument('--correct_grad', metavar='on/off', default='off', help='Perform gradient nonlinearity correction and a gradient tensor should be supplied (default = off)')
-    parser.add_argument('--tardis', metavar='on/off', default='on', help='Regenerate the superior/inferior brain slices cut off by the acquisition field of view with the TARDIS flow models. Requires t1.nii.gz in the inputs directory and is skipped otherwise; uses the GPU when the container is run with --nv (default = on)')
+    parser.add_argument('--tardis', metavar='on/off', default=None, help='Regenerate the superior/inferior brain slices cut off by the acquisition field of view with the TARDIS flow models, which are trained on human brains. Requires t1.nii.gz in the inputs directory and is skipped otherwise; uses the GPU when the container is run with --nv (default = from --species: on for human, off for squirrel_monkey)')
     parser.add_argument('--num_threads', metavar='N', default=1, help='Non-negative integer indicating number of threads to use when running multi-threaded steps of this pipeline (default = 1)')
     parser.add_argument('--project', metavar='string', default='proj', help='Project ID (default = proj)')
     parser.add_argument('--subject', metavar='string', default='subj', help='Subject ID (default = subj)')
@@ -85,6 +88,20 @@ def main():
     # PARSE PARAMETERS INTO params DICTIONARY
 
     params = {}
+
+    # Species preset: species-dependent defaults, and the options that were not given on the command line
+
+    species_preset = SHARED_VARS.apply_species(args.species)
+    if species_preset is None:
+        raise utils.DTIQAError('INVALID INPUT FOR --species PARAMETER: USE ONE OF {}. EXITING.'.format(', '.join(SHARED_VARS.SPECIES_PRESETS.keys())))
+    for option in ('synb0', 'tardis', 'atlas', 'brain_mask'):
+        if getattr(args, option) is None:
+            setattr(args, option, species_preset[option])
+    params['species'] = args.species
+    species_tune_str = SHARED_VARS.species_tune_note()
+    if not species_tune_str == '':
+        print('NOTE: {}'.format(species_tune_str))
+        warning_strs.append(species_tune_str)
 
     bval_threshold = float(args.bval_threshold)
     if int(bval_threshold) == bval_threshold and int(bval_threshold) > 0:
@@ -219,6 +236,18 @@ def main():
     else:
         raise utils.DTIQAError('INVALID INPUTS FOR --atlas_reg_type PARAMETER. EXITING.')
 
+    SHARED_VARS.set_atlas(args.atlas)
+    missing_atlas_files = SHARED_VARS.check_atlas(params['atlas_reg_type'])
+    if len(missing_atlas_files) > 0:
+        raise utils.DTIQAError('ATLAS \"{}\" IS MISSING {}. SEE src/SUPPLEMENTAL/atlases/validate29/README.md OR CHOOSE ANOTHER WITH --atlas. EXITING.'.format(args.atlas, ', '.join(missing_atlas_files)))
+    params['atlas'] = args.atlas
+
+    if args.brain_mask == 'beast' or args.brain_mask == 'bet':
+        SHARED_VARS.MASK_METHOD = args.brain_mask
+        params['brain_mask'] = args.brain_mask
+    else:
+        raise utils.DTIQAError('INVALID INPUT FOR --brain_mask PARAMETER. EXITING.')
+
     params['split_outputs'] = args.split_outputs
     params['keep_intermediates'] = args.keep_intermediates
 
@@ -265,6 +294,9 @@ def main():
 
     # PRINT I/O
 
+    print('SPECIES PRESET: {} (topup config {}, N4 spline distance {}, glyph page FOV {} mm, free water diffusivity {} mm^2/s)'.format(
+        params['species'], os.path.basename(SHARED_VARS.TOPUP_CNF_FILE), 'MRtrix default' if SHARED_VARS.BIAS_SPLINE_DIST is None else '{:g} mm'.format(SHARED_VARS.BIAS_SPLINE_DIST),
+        ','.join(['{:g}'.format(v) for v in SHARED_VARS.GLYPH_FOV]), SHARED_VARS.ADC_WATER))
     print('PROJECT DETAILS:')
     print('- PROJECT: {}'.format(params['project']))
     print('- SUBJECT: {}'.format(params['subject']))
@@ -297,7 +329,9 @@ def main():
     print('- TARDIS FOV Extension: {}{}'.format(params['use_tardis_user'], '' if use_tardis or not params['use_tardis_user'] else ' (skipped, no T1 provided)'))
     print('- Improbable Mask: {}'.format(params['improbable_mask']))
     print('- Glyph Visualization: {}'.format(params['glyph_type']))
+    print('- Atlas: {} ({})'.format(params['atlas'], SHARED_VARS.ATLAS_DESCRIPTION))
     print('- Atlas Registration: {}'.format(params['atlas_reg_type']))
+    print('- Brain Mask: {}'.format(params['brain_mask']))
     print('- Split Outputs: {}'.format(params['split_outputs']))
     print('- Keep Intermediates: {}'.format(params['keep_intermediates']))
     print('- Number of Threads: {}'.format(SHARED_VARS.NUM_THREADS))
@@ -332,6 +366,11 @@ def main():
         t1_sform_file, txfm_warning_str = utils.nii_sform(t1_file, sform_dir)
         if not txfm_warning_str == '':
             warning_strs.append(txfm_warning_str)
+
+    # Report the orientation each header claims and check that the diffusion scans agree (see also stats.orientation_check)
+
+    header_report, header_warning_strs = utils.check_header_orientation(dwi_sform_files, t1_sform_file)
+    warning_strs.extend(header_warning_strs)
 
     tf = time.time()
     dt = round(tf - ti)
@@ -809,7 +848,10 @@ def main():
     if not scalar_info_warning_str == '':
         warning_strs.append(scalar_info_warning_str)
 
-    stats.stats_out(motion_stats_out_list, cnr_stats_out_list, scalar_stats_out_list, stats_dir)
+    orientation_stats_out_list, orientation_warning_strs = stats.orientation_check(mask_file, header_report, stats_dir, reg_type=params['atlas_reg_type'])
+    warning_strs.extend(orientation_warning_strs)
+
+    stats.stats_out(motion_stats_out_list, cnr_stats_out_list, scalar_stats_out_list + orientation_stats_out_list, stats_dir)
 
     opt_dir = utils.make_dir(out_dir, 'OPTIMIZED_BVECS')
 

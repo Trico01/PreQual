@@ -138,14 +138,15 @@ The final output.
 
 | File | What it is |
 |---|---|
-| `stats.csv` | One `name,value` row per statistic: average rotations and translations per axis, average absolute and relative displacement (all from eddy, in degrees and mm), median SNR of the b0s and median CNR per shell inside the mask, and median FA in each of the 48 JHU white matter tract ROIs. The quickest file to screen a cohort with. |
+| `stats.csv` | One `name,value` row per statistic: average rotations and translations per axis, average absolute and relative displacement (all from eddy, in degrees and mm), median SNR of the b0s and median CNR per shell inside the mask, median FA/MD/AD/RD in each atlas ROI, and the atlas registration rotation from the orientation check (`atlas_registration_rotation_deg`). The quickest file to screen a cohort with. |
 | `eddy_avg_rotations.txt`, `eddy_avg_translations.txt`, `eddy_avg_abs_displacement.txt`, `eddy_avg_rel_displacement.txt` | The motion numbers above, one file each. |
 | `eddy_median_cnr.txt` | Median SNR/CNR per shell. |
-| `roi_avg_fa.txt` | Median FA per JHU ROI. |
+| `roi_avg_fa.txt` | Median FA per atlas ROI. |
 | `chisq_mask.nii.gz` | The mask used for goodness of fit: the brain mask eroded by one voxel with CSF removed (FSL FAST on the per-shell mean images, CSF probability above 15%). |
 | `chisq_matrix.txt` | Modified chi-squared of the tensor fit, one row per slice and one column per volume. High values mark slices and volumes the tensor explains poorly. |
-| `atlas2subj.nii.gz` | The JHU ICBM white matter atlas labels warped into subject space. |
-| `fa2template_*` or `b02template_*` | The ANTs transforms from subject to the JHU template (affine, warp, inverse warp), named after `--atlas_reg_type`. |
+| `atlas2subj.nii.gz` | The labels of the atlas chosen with `--atlas` warped into subject space. |
+| `orientation_check.txt` | Header orientation of every input, the axis check against the atlas, and the atlas registration rotation, with any warnings. |
+| `fa2template_*` or `b02template_*` | The ANTs transforms from subject to the atlas template (affine, warp, inverse warp), named after `--atlas_reg_type`. |
 
 ### OPTIMIZED_BVECS (kept)
 

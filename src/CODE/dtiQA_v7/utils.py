@@ -380,8 +380,9 @@ def dwi_unbias(dwi_file, bvals_file, bvecs_file, unbias_dir):
     dwi_unbiased_file = os.path.join(unbias_dir, '{}_unbiased.nii.gz'.format(dwi_prefix))
     bias_field_file = os.path.join(unbias_dir, 'bias_field.nii.gz')
 
-    unbias_cmd = 'dwibiascorrect ants {} {} -fslgrad {} {} -mask {} -bias {} -scratch {} -force -nthreads {}'.format(
-        dwi_file, dwi_unbiased_file, bvecs_file, bvals_file, mask_file, bias_field_file, temp_dir, SHARED_VARS.NUM_THREADS-1)
+    spline_option = '' if SHARED_VARS.BIAS_SPLINE_DIST is None else '-ants.b \'[{},3]\' '.format(SHARED_VARS.BIAS_SPLINE_DIST) # species preset; None = MRtrix default
+    unbias_cmd = 'dwibiascorrect ants {} {} -fslgrad {} {} -mask {} -bias {} {}-scratch {} -force -nthreads {}'.format(
+        dwi_file, dwi_unbiased_file, bvecs_file, bvals_file, mask_file, bias_field_file, spline_option, temp_dir, SHARED_VARS.NUM_THREADS-1)
     run_cmd(unbias_cmd)
 
     print('FINISHED UNBIASING {}'.format(dwi_prefix))
@@ -631,26 +632,118 @@ def dwi_avg(dwi_file, avg_dir):
 
 def dwi_mask(dwi_file, mask_dir):
 
+    # Brain mask of a 3D image (an average b0 everywhere in the pipeline). With SHARED_VARS.MASK_METHOD = 'beast'
+    # (default, --brain_mask beast) BEAST (github.com/schillkg/BEAST-brain-extraction, an nnU-Net trained across
+    # species) is used; it picks the GPU when the container runs with --nv and the CPU otherwise. 'bet' is FSL bet,
+    # tuned for human brains. Every mask in the pipeline (eddy, prenormalization, N4, final mask, PDF) comes from here.
+
     temp_dir = make_dir(mask_dir, 'TEMP')
-    
-    # Compute bet mask on 3D DWI image
-
-    bet_file = os.path.join(temp_dir, 'bet.nii.gz')
-    bet_mask_file = os.path.join(temp_dir, 'bet_mask.nii.gz')
-    bet_cmd = 'bet {} {} -f 0.25 -m -n -R'.format(dwi_file, bet_file)
-    run_cmd(bet_cmd)
-
-    # Move binary mask out of temp directory
 
     dwi_prefix = get_prefix(dwi_file)
     mask_file = os.path.join(mask_dir, '{}_mask.nii.gz'.format(dwi_prefix))
-    move_file(bet_mask_file, mask_file)
+
+    if SHARED_VARS.MASK_METHOD == 'beast':
+
+        # Compute BEAST mask on 3D DWI image
+
+        beast_mask_file = os.path.join(temp_dir, 'beast_mask.nii.gz')
+        beast_cmd = '{} {} --mask {}'.format(SHARED_VARS.BEAST_EXEC_FILE, dwi_file, beast_mask_file)
+        run_cmd(beast_cmd)
+        if not os.path.exists(beast_mask_file):
+            raise DTIQAError('BEAST DID NOT WRITE A BRAIN MASK FOR {}. EXITING.'.format(dwi_prefix))
+        move_file(beast_mask_file, mask_file)
+
+    else:
+
+        # Compute bet mask on 3D DWI image
+
+        bet_file = os.path.join(temp_dir, 'bet.nii.gz')
+        bet_mask_file = os.path.join(temp_dir, 'bet_mask.nii.gz')
+        bet_cmd = 'bet {} {} -f 0.25 -m -n -R'.format(dwi_file, bet_file)
+        run_cmd(bet_cmd)
+        move_file(bet_mask_file, mask_file)
 
     # Clean up
 
     remove_dir(temp_dir)
 
     return mask_file
+
+def load_atlas_labels(labels_file):
+
+    # Atlas label file: one "<label value> <name>" pair per line (blank lines and lines starting with # ignored)
+
+    roi_vals = []
+    roi_names = []
+    with open(labels_file, 'r') as f:
+        for line in f.readlines():
+            line = line.strip()
+            if line == '' or line.startswith('#'):
+                continue
+            parts = line.split(None, 1)
+            if len(parts) != 2:
+                raise DTIQAError('ATLAS LABEL FILE {} MUST HAVE ONE "<label value> <name>" PAIR PER LINE, GOT "{}". EXITING.'.format(labels_file, line))
+            roi_vals.append(int(float(parts[0])))
+            roi_names.append(parts[1].replace(' ', '_'))
+
+    return roi_vals, roi_names
+
+def atlas_center_voxel(atlas_img, center_labels):
+
+    # Voxel that centers the tensor glyph page: centroid of center_labels (the corpus callosum genu and splenium in
+    # the human atlas), else of all registered atlas labels, else the middle of the volume
+
+    index = np.isin(atlas_img, center_labels) if len(center_labels) > 0 else np.zeros(atlas_img.shape, dtype=bool)
+    if not np.any(index):
+        index = atlas_img > 0
+    if not np.any(index):
+        return tuple([float(n) / 2 for n in atlas_img.shape[:3]])
+    locs = np.column_stack(np.where(index))
+    return (np.nanmean(locs[:, 0]), np.nanmean(locs[:, 1]), np.nanmean(locs[:, 2]))
+
+def check_header_orientation(dwi_files, t1_file=None):
+
+    # Report the voxel axis -> anatomical direction mapping that each input's header claims, its voxel size and
+    # obliquity, and flag diffusion scans that disagree with the first one. The pipeline never reorients: FSL and
+    # MRtrix work in voxel order with the header, pe_axis (i/j) refers to voxel axes and the b-vectors are read in
+    # the FSL voxel convention, so everything relies on these headers being right.
+
+    report = []
+    warnings = []
+    ref = None
+    for nii_file in list(dwi_files) + ([t1_file] if t1_file is not None else []):
+        nii = nib.load(nii_file)
+        aff = nii.affine
+        codes = ''.join(nib.orientations.aff2axcodes(aff))
+        zooms = np.sqrt(np.sum(np.square(aff[:3, :3]), axis=0))
+        cosines = np.abs(aff[:3, :3] / zooms)
+        obliquity = np.degrees(np.arccos(np.clip(np.amax(cosines, axis=0), -1, 1))) # angle of each voxel axis to the nearest world axis
+        handedness = 'right-handed' if np.linalg.det(aff[:3, :3]) > 0 else 'left-handed'
+        line = '{}: voxel axes point to {} ({}), voxel size {} mm, shape {}, max obliquity {:.1f} deg'.format(
+            os.path.basename(nii_file), codes, handedness, ' x '.join(['{:.3g}'.format(z) for z in zooms]), 'x'.join([str(n) for n in nii.shape[:3]]), np.amax(obliquity))
+        print('HEADER ORIENTATION: {}'.format(line))
+        report.append(line)
+        if nii_file == t1_file:
+            continue
+        if ref is None:
+            ref = (os.path.basename(nii_file), codes, zooms, aff, nii.shape[:3])
+        elif codes != ref[1]:
+            warnings.append('The header of {} labels its voxel axes {} but {} labels them {}. Diffusion scans must be stored in the same orientation; please check the headers.'.format(os.path.basename(nii_file), codes, ref[0], ref[1]))
+        elif nii.shape[:3] != ref[4] or not np.allclose(aff, ref[3], atol=0.01 * np.amin(ref[2])):
+            warnings.append('The voxel grid (shape or header transform) of {} differs from that of {}. Diffusion scans are merged voxel by voxel, so they must share one grid.'.format(os.path.basename(nii_file), ref[0]))
+
+    return report, warnings
+
+def mask_world_extent(mask_img, aff):
+
+    # Extent (mm) of a binary mask along the world R-L, A-P and S-I axes, from the header transform
+
+    locs = np.column_stack(np.where(mask_img > 0))
+    if locs.shape[0] == 0:
+        return np.array([np.nan, np.nan, np.nan])
+    world = nib.affines.apply_affine(aff, locs)
+    zooms = np.sqrt(np.sum(np.square(aff[:3, :3]), axis=0))
+    return np.ptp(world, axis=0) + np.amin(zooms)
 
 def dwi_improbable_mask(mask_file, dwi_file, bvals_file, mask_dir):
 
