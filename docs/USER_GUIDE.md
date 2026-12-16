@@ -371,7 +371,7 @@ Default = tensor
 
 **--atlas name**
 
-Atlas used for the ROI statistics, the FA ROI page and the orientation checks: a folder in `/SUPPLEMENTAL/atlases` (`src/SUPPLEMENTAL/atlases` in the repository). `validate29` is the VALiDATe29 squirrel monkey atlas, whose images must be added before building (see `src/SUPPLEMENTAL/atlases/validate29/README.md`, which also describes how to add an atlas for another species). `jhu` is the JHU ICBM-DTI-81 human white matter atlas of the original PreQual. The pipeline stops at the start if a required atlas file is missing.
+Atlas used for the ROI statistics and the FA ROI page: a folder in `/SUPPLEMENTAL/atlases` (`src/SUPPLEMENTAL/atlases` in the repository). `validate29` is the VALiDATe29 squirrel monkey atlas, whose images must be added before building (see `src/SUPPLEMENTAL/atlases/validate29/README.md`, which also describes how to add an atlas for another species). `jhu` is the JHU ICBM-DTI-81 human white matter atlas of the original PreQual. The pipeline stops at the start if a required atlas file is missing.
 
 Default = from `--species` (squirrel\_monkey: validate29, human: jhu)
 
@@ -479,17 +479,9 @@ Some settings are in millimetres or assume in vivo tissue. `--species squirrel_m
 
 Check the result of the topup settings by comparing the raw and preprocessed b0s on the preprocessing page of the PDF.
 
-### Orientation checks (prequal-a)
+### Image orientation (prequal-a)
 
-PreQual never reorients images. FSL and MRtrix work in voxel order with the header transform, the phase encoding axis (`i`/`j`) refers to voxel axes, and the b-vectors are read in the FSL voxel convention. Everything therefore depends on the headers describing the anatomy correctly and on the b-vectors matching them. Animal data often break this: an animal scanned prone or in sphinx position may be stored as a supine human (anterior and superior swapped), and voxel sizes are sometimes scaled by 10 to look human-sized. Fix such headers before running PreQual; if a fix flips the handedness of the header transform, flip the x component of the b-vectors too. The pipeline checks for these problems and lists any finding as a warning on the first PDF page, with details in `STATS/orientation_check.txt`:
-
-1. Header orientation: the anatomical direction each voxel axis points to per the header, voxel size and obliquity of every input, and whether the diffusion scans share one orientation and voxel grid.
-2. Axis labels: whether the brain's proportions (overall size factored out) along the header axes match the atlas better after swapping axes, the signature of a mislabelled orientation. A field of view that cuts off part of the brain can also trigger this.
-3. Registration rotation: the rotation in the affine part of the subject-to-atlas registration (`atlas_registration_rotation_deg`). More than 30 degrees means a mislabelled header or a failed registration.
-
-Whether the b-vectors match the image frame is shown, as in the original PreQual, on the gradient check page of the PDF (`dwigradcheck`) and the tensor glyph page.
-
-The checks cannot detect a left-right flip of the whole head; confirm it once per protocol with a fiducial or a known asymmetry.
+PreQual does not reorient images or check their orientation labels. Animal scans are often mislabelled, for example when the animal's position was entered as a supine human. Before running, check in a viewer that superior, anterior and left are where the header says they are. A wrong label makes the atlas registration, and so the ROI values, wrong. Relabel the header without moving the voxel data; if that flips the handedness of the header transform, flip the x component of the b-vectors too.
 
 ## Pipeline Processing Steps
 
@@ -577,6 +569,8 @@ The checks cannot detect a left-right flip of the whole head; confirm it once pe
    1. We check the gradients output by eddy (i.e. the preprocessed gradients) with [dwigradcheck from MRTrix3](https://mrtrix.readthedocs.io/en/3.0.0/reference/commands/dwigradcheck.html). This performs tractography and finds the optimal sign and order permutation of the b-vectors such that the average tract length in the brain is most physiological.
 
       1. These optimized gradients are saved in the OPTIMIZED\_BVECS output folder, and the gradients output by eddy in the PREPROCESSED folder are NOT overwritten.
+
+      1. **prequal-a:** If the optimized gradients differ from the preprocessed ones by more than an overall sign (b-vectors g and -g are equivalent), they are also saved as `PREPROCESSED/dwmri_optimized.bvec` and a warning is added to the first page of the PDF. They are not applied to any output; correct the input b-vectors and rerun.
 
       1. The original, preprocessed, and preprocessed + optimized gradients are visualized as outlined below.
 

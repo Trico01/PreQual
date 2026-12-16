@@ -6,12 +6,10 @@
 # Set Up
 
 import os
-import itertools
 
 import nibabel as nib
 import numpy as np
 from scipy import ndimage
-from scipy.io import loadmat
 
 import utils
 from vars import SHARED_VARS
@@ -339,76 +337,6 @@ def scalar_info(dwi_file, bvals_file, fa_file, md_file, ad_file, rd_file, stats_
 
     return roi_names, roi_med_fa, atlas2subj_file, cc_center_voxel, stats_out_list, scalar_info_warning_str
 
-def orientation_check(mask_file, header_report, stats_dir, reg_type='FA'):
-
-    # Checks that the image headers describe the anatomy (the pipeline trusts them, see utils.check_header_orientation),
-    # with the atlas as the reference for what the anatomy should look like:
-    # 1. Axis labels: whether the proportions of the subject's brain (extents along the world axes, size factored out)
-    #    match the template's better after swapping world axes, as
-    #    happens when an animal scanned prone/sphinx is stored as a supine human (anterior and superior swapped).
-    # 2. Registration rotation: the rotation in the affine part of the subject-to-atlas registration. A large rotation
-    #    means the header orientation is mislabelled or the registration failed.
-    # Writes STATS/orientation_check.txt and returns stats.csv entries and PDF warnings.
-
-    print('CHECKING HEADER ORIENTATION AGAINST THE {} ATLAS'.format(SHARED_VARS.ATLAS_NAME.upper()))
-
-    report = ['Header orientation of the inputs (voxel axis i, j, k -> anatomical direction they point to, per the header):']
-    report += ['- {}'.format(line) for line in header_report]
-    warnings = []
-    stats_out_list = []
-    axis_names = ['R-L', 'A-P', 'S-I']
-
-    # 1: brain proportions along the world axes
-
-    mask_img, mask_aff, _ = utils.load_nii(mask_file, ndim=3)
-    subj_ext = utils.mask_world_extent(mask_img, mask_aff)
-    if os.path.exists(SHARED_VARS.ATLAS_MASK_FILE):
-        tmpl_img, tmpl_aff, _ = utils.load_nii(SHARED_VARS.ATLAS_MASK_FILE, ndim=3)
-    else:
-        tmpl_img, tmpl_aff, _ = utils.load_nii(SHARED_VARS.STANDARD_FA_FILE, ndim=3)
-        tmpl_img = np.nan_to_num(tmpl_img) > 0
-    tmpl_ext = utils.mask_world_extent(tmpl_img, tmpl_aff)
-
-    report.append('Brain extent (mm) along R-L, A-P, S-I: subject mask {}, atlas template {}'.format(
-        ', '.join(['{:.1f}'.format(e) for e in subj_ext]), ', '.join(['{:.1f}'.format(e) for e in tmpl_ext])))
-
-    if np.all(np.isfinite(subj_ext)) and np.all(np.isfinite(tmpl_ext)) and np.all(subj_ext > 0) and np.all(tmpl_ext > 0):
-
-        scale = float(np.exp(np.mean(np.log(subj_ext / tmpl_ext)))) # overall size difference, factored out so only proportions are compared
-
-        def _axis_err(perm):
-            return float(np.sum(np.abs(np.log(subj_ext[list(perm)] / (scale * tmpl_ext)))))
-        errs = {perm: _axis_err(perm) for perm in itertools.permutations(range(3))}
-        best_perm = min(errs, key=errs.get)
-        if np.amax(tmpl_ext) / np.amin(tmpl_ext) < 1.15:
-            report.append('Axis label check skipped: the template brain is about equally long along every axis.')
-        else:
-            report.append('Axis label check: mismatch of brain proportions {:.2f} as labelled, {:.2f} for the best axis swap'.format(errs[(0, 1, 2)], errs[best_perm]))
-            if best_perm != (0, 1, 2) and errs[(0, 1, 2)] > 0.2 and errs[best_perm] < 0.5 * errs[(0, 1, 2)]:
-                swapped = ['the subject {} axis looks like the atlas {} axis'.format(axis_names[best_perm[k]], axis_names[k]) for k in range(3) if best_perm[k] != k]
-                warnings.append('The brain proportions along the header axes do not match the {} ({}). This often means the header orientation is mislabelled, for example an animal scanned prone or in sphinx position stored as a supine human, but a field of view that cuts off part of the brain can cause it too. Check the orientation labels of the images in a viewer and the FA ROI alignment page.'.format(SHARED_VARS.ATLAS_DESCRIPTION, '; '.join(swapped)))
-
-    # 2: rotation in the affine part of the atlas registration (ANTs/ITK affine, template -> subject)
-
-    affine_file = os.path.join(stats_dir, '{}2template_0GenericAffine.mat'.format('fa' if reg_type == 'FA' else 'b0'))
-    if os.path.exists(affine_file):
-        mat = loadmat(affine_file)
-        key = [k for k in mat.keys() if k.startswith('AffineTransform')][0]
-        A = np.array(mat[key]).ravel()[:9].reshape(3, 3)
-        U, S, Vt = np.linalg.svd(A)
-        R = U.dot(Vt)
-        angle = float(np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))))
-        report.append('Atlas registration: affine rotation {:.1f} deg, scale factors {}'.format(angle, ', '.join(['{:.2f}'.format(v) for v in S])))
-        stats_out_list.append('atlas_registration_rotation_deg,{}'.format(angle))
-        if angle > 30:
-            warnings.append('The affine registration to the {} rotated the subject by {:.0f} degrees. Either the header orientation is mislabelled (for example prone/sphinx position stored as supine) or the registration failed. Check the FA ROI alignment page before using any ROI value.'.format(SHARED_VARS.ATLAS_DESCRIPTION, angle))
-    else:
-        report.append('Atlas registration affine not found ({}), rotation check skipped.'.format(affine_file))
-
-    utils.write_str('\n'.join(report + ['Warnings:'] + ['- {}'.format(w) for w in warnings]), os.path.join(stats_dir, 'orientation_check.txt'))
-
-    return stats_out_list, warnings
-
 def stats_out(motion_stats_out_list, cnr_stats_out_list, fa_stats_out_list, stats_dir):
     
     print('WRITING STATS TO CSV...')
@@ -446,6 +374,30 @@ def gradcheck(dwi_file, bvals_file, bvecs_file, mask_file, corr_dir):
     utils.remove_dir(temp_dir)
 
     return corrected_bvals_file, corrected_bvecs_file
+
+def optimized_bvecs(bvals_file, bvecs_file, corrected_bvecs_file, preproc_dir):
+
+    # If dwigradcheck chose another sign or axis order, save its b-vectors next to the preprocessed ones as
+    # <prefix>_optimized.bvec and return that file, else return ''. g and -g measure the same diffusion, so a table
+    # that is only negated as a whole (which dwigradcheck can return) is not a change.
+
+    optimized_bvecs_file = os.path.join(preproc_dir, '{}_optimized.bvec'.format(utils.get_prefix(bvecs_file, file_ext='bvec')))
+    if os.path.exists(optimized_bvecs_file): # from an earlier run
+        utils.remove_file(optimized_bvecs_file)
+
+    bvals = utils.load_txt(bvals_file, txt_type='bvals')
+    dwis = bvals > 0
+    bvecs = utils.load_txt(bvecs_file, txt_type='bvecs')[:, dwis]
+    corrected_bvecs = utils.load_txt(corrected_bvecs_file, txt_type='bvecs')[:, dwis]
+    norms = np.linalg.norm(bvecs, axis=0) * np.linalg.norm(corrected_bvecs, axis=0)
+    cosines = np.abs(np.sum(bvecs * corrected_bvecs, axis=0)) / norms
+    if np.all(cosines > np.cos(np.radians(1))): # within 1 degree for every volume
+        print('DWIGRADCHECK KEPT THE PREPROCESSED GRADIENTS')
+        return ''
+
+    print('DWIGRADCHECK FOUND A BETTER SIGN OR AXIS ORDER, SAVING {}'.format(optimized_bvecs_file))
+    utils.copy_file(corrected_bvecs_file, optimized_bvecs_file)
+    return optimized_bvecs_file
 
 # Helper Functions
 

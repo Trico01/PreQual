@@ -269,6 +269,11 @@ def vis_preproc(dwi_files, bvals_files, dwi_preproc_file, bvals_preproc_file, ed
 
     eddy_mask_slices, _, _, _ = utils.slice_nii(eddy_mask_file)
 
+    # Name the eddy mask after BEAST when BEAST made it (--eddy_mask off gives a mask of the whole volume instead)
+    eddy_mask_img, _, _ = utils.load_nii(eddy_mask_file, ndim=3)
+    use_beast_label = SHARED_VARS.MASK_METHOD == 'beast' and not np.all(eddy_mask_img > 0)
+    eddy_mask_label = 'BEAST Mask' if use_beast_label else 'Eddy Mask'
+
     num_dwi = len(dwi_files)
     dwi_prefixes = []
     plt.figure(0, figsize=SHARED_VARS.PAGESIZE)
@@ -359,7 +364,7 @@ def vis_preproc(dwi_files, bvals_files, dwi_preproc_file, bvals_preproc_file, ed
     lbl_ax.axis('off')
 
     legend_ax = plt.subplot(5, 2, 8)
-    plt.plot([], linewidth=2, color='r', label='Eddy Mask')
+    plt.plot([], linewidth=2, color='r', label=eddy_mask_label)
     plt.plot([], linewidth=2, color='c', label='Preprocessed Mask ({:.2f}% Voxels Improbable)'.format(percent_improbable))
     plt.plot([], linewidth=2, color='m', label=r'$\chi^2$' ' Mask')
     if fov is not None:
@@ -368,7 +373,7 @@ def vis_preproc(dwi_files, bvals_files, dwi_preproc_file, bvals_preproc_file, ed
     legend_ax.axis('off')
 
     txt_ax = plt.subplot(5, 1, 5)
-    mask_info_str = '- Eddy Mask: If --eddy_mask is \"on\" (default), this is calculated on the averaged raw b0s if topup is not run and on the averaged topped-up b0s if it is. If --eddy_mask is \"off\", this mask is not applied and eddy is performed on the entire volume. This mask need only be approximate and is used for motion and eddy-current correction.\n- Preprocessed Mask: This is calculated on the preprocessed averaged b0s. It is used for tensor visualization and other analyses (i.e. SNR and CNR calculations, gradient table checks, etc.) and is the basis for the chi-squared mask.\n- Chi-Squared Mask: This is calculated from the preprocessed mask by subtracting the CSF and eroding the result. It is used to determine the voxels in which to perform the chi-squared analysis.'
+    mask_info_str = '- {}: If --eddy_mask is \"on\" (default), this is calculated on the averaged raw b0s if topup is not run and on the averaged topped-up b0s if it is. If --eddy_mask is \"off\", this mask is not applied and eddy is performed on the entire volume. This mask need only be approximate and is used for motion and eddy-current correction.\n- Preprocessed Mask: This is calculated on the preprocessed averaged b0s. It is used for tensor visualization and other analyses (i.e. SNR and CNR calculations, gradient table checks, etc.) and is the basis for the chi-squared mask.\n- Chi-Squared Mask: This is calculated from the preprocessed mask by subtracting the CSF and eroding the result. It is used to determine the voxels in which to perform the chi-squared analysis.'.format(eddy_mask_label + (' (used by eddy)' if use_beast_label else ''))
     plt.text(0, 0.5, mask_info_str, ha='left', va='center', wrap=True, fontsize=SHARED_VARS.LABEL_FONTSIZE)
     txt_ax.axis('off')
 
@@ -1172,13 +1177,13 @@ def vis_glyphs(tensor_file, v1_file, fa_file, cc_center_voxel, vis_dir, glyph_ty
     plt.imshow(plt.imread(os.path.join(temp_dir, 'sagittal0000.png')))
     plt.xticks([], [])
     plt.yticks([], [])
-    plt.ylabel('160 mm FOV', fontsize=SHARED_VARS.LABEL_FONTSIZE)
+    plt.ylabel('{:g} mm FOV'.format(SHARED_VARS.GLYPH_FOV[0]), fontsize=SHARED_VARS.LABEL_FONTSIZE)
 
     plt.subplot(2, 3, 4)
     plt.imshow(plt.imread(os.path.join(temp_dir, 'sagittal_zoom0000.png')))
     plt.xticks([], [])
     plt.yticks([], [])
-    plt.ylabel('80 mm FOV', fontsize=SHARED_VARS.LABEL_FONTSIZE)
+    plt.ylabel('{:g} mm FOV'.format(SHARED_VARS.GLYPH_FOV[1]), fontsize=SHARED_VARS.LABEL_FONTSIZE)
     plt.xlabel('Sagittal', fontsize=SHARED_VARS.LABEL_FONTSIZE)
 
     plt.subplot(2, 3, 2)

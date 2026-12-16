@@ -701,50 +701,6 @@ def atlas_center_voxel(atlas_img, center_labels):
     locs = np.column_stack(np.where(index))
     return (np.nanmean(locs[:, 0]), np.nanmean(locs[:, 1]), np.nanmean(locs[:, 2]))
 
-def check_header_orientation(dwi_files, t1_file=None):
-
-    # Report the voxel axis -> anatomical direction mapping that each input's header claims, its voxel size and
-    # obliquity, and flag diffusion scans that disagree with the first one. The pipeline never reorients: FSL and
-    # MRtrix work in voxel order with the header, pe_axis (i/j) refers to voxel axes and the b-vectors are read in
-    # the FSL voxel convention, so everything relies on these headers being right.
-
-    report = []
-    warnings = []
-    ref = None
-    for nii_file in list(dwi_files) + ([t1_file] if t1_file is not None else []):
-        nii = nib.load(nii_file)
-        aff = nii.affine
-        codes = ''.join(nib.orientations.aff2axcodes(aff))
-        zooms = np.sqrt(np.sum(np.square(aff[:3, :3]), axis=0))
-        cosines = np.abs(aff[:3, :3] / zooms)
-        obliquity = np.degrees(np.arccos(np.clip(np.amax(cosines, axis=0), -1, 1))) # angle of each voxel axis to the nearest world axis
-        handedness = 'right-handed' if np.linalg.det(aff[:3, :3]) > 0 else 'left-handed'
-        line = '{}: voxel axes point to {} ({}), voxel size {} mm, shape {}, max obliquity {:.1f} deg'.format(
-            os.path.basename(nii_file), codes, handedness, ' x '.join(['{:.3g}'.format(z) for z in zooms]), 'x'.join([str(n) for n in nii.shape[:3]]), np.amax(obliquity))
-        print('HEADER ORIENTATION: {}'.format(line))
-        report.append(line)
-        if nii_file == t1_file:
-            continue
-        if ref is None:
-            ref = (os.path.basename(nii_file), codes, zooms, aff, nii.shape[:3])
-        elif codes != ref[1]:
-            warnings.append('The header of {} labels its voxel axes {} but {} labels them {}. Diffusion scans must be stored in the same orientation; please check the headers.'.format(os.path.basename(nii_file), codes, ref[0], ref[1]))
-        elif nii.shape[:3] != ref[4] or not np.allclose(aff, ref[3], atol=0.01 * np.amin(ref[2])):
-            warnings.append('The voxel grid (shape or header transform) of {} differs from that of {}. Diffusion scans are merged voxel by voxel, so they must share one grid.'.format(os.path.basename(nii_file), ref[0]))
-
-    return report, warnings
-
-def mask_world_extent(mask_img, aff):
-
-    # Extent (mm) of a binary mask along the world R-L, A-P and S-I axes, from the header transform
-
-    locs = np.column_stack(np.where(mask_img > 0))
-    if locs.shape[0] == 0:
-        return np.array([np.nan, np.nan, np.nan])
-    world = nib.affines.apply_affine(aff, locs)
-    zooms = np.sqrt(np.sum(np.square(aff[:3, :3]), axis=0))
-    return np.ptp(world, axis=0) + np.amin(zooms)
-
 def dwi_improbable_mask(mask_file, dwi_file, bvals_file, mask_dir):
 
     mask_prefix = get_prefix(mask_file)

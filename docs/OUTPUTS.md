@@ -119,6 +119,7 @@ The final output.
 | File | What it is |
 |---|---|
 | `dwmri.nii.gz`, `dwmri.bval`, `dwmri.bvec` | All input scans, concatenated in `dtiQA_config.csv` order, after every preprocessing step that ran. The b-vectors are eddy's rotated vectors in FSL convention. When topup ran, voxels that the susceptibility correction had to sample from outside the acquired field of view are zero (see `TOPUP/topup_displacement_*`). |
+| `dwmri_optimized.bvec` | Only if `dwigradcheck` found a better sign or axis order than `dwmri.bvec`: its b-vectors (the same as `OPTIMIZED_BVECS/dwmri.bvec`), for use with `dwmri.bval`. Not applied to any output. With `--split_outputs` it is split into `<image>_preproc_optimized.bvec`. |
 | `<image>_preproc.nii.gz / .bval / .bvec` | Only with `--split_outputs`: the same data split back into one file per input scan. The merged `dwmri.*` files are then removed. |
 | `mask.nii.gz` | Brain mask from `bet` on the average b0, `-f 0.25 -R`. Used for the tensor fit and all statistics. |
 | `improbable_mask.nii.gz` | Only with `--improbable_mask on`: the brain mask with voxels removed where the minimum b0 signal is lower than the minimum diffusion-weighted signal. |
@@ -138,19 +139,18 @@ The final output.
 
 | File | What it is |
 |---|---|
-| `stats.csv` | One `name,value` row per statistic: average rotations and translations per axis, average absolute and relative displacement (all from eddy, in degrees and mm), median SNR of the b0s and median CNR per shell inside the mask, median FA/MD/AD/RD in each atlas ROI, and the atlas registration rotation from the orientation check (`atlas_registration_rotation_deg`). The quickest file to screen a cohort with. |
+| `stats.csv` | One `name,value` row per statistic: average rotations and translations per axis, average absolute and relative displacement (all from eddy, in degrees and mm), median SNR of the b0s and median CNR per shell inside the mask, and median FA/MD/AD/RD in each atlas ROI. The quickest file to screen a cohort with. |
 | `eddy_avg_rotations.txt`, `eddy_avg_translations.txt`, `eddy_avg_abs_displacement.txt`, `eddy_avg_rel_displacement.txt` | The motion numbers above, one file each. |
 | `eddy_median_cnr.txt` | Median SNR/CNR per shell. |
 | `roi_avg_fa.txt` | Median FA per atlas ROI. |
 | `chisq_mask.nii.gz` | The mask used for goodness of fit: the brain mask eroded by one voxel with CSF removed (FSL FAST on the per-shell mean images, CSF probability above 15%). |
 | `chisq_matrix.txt` | Modified chi-squared of the tensor fit, one row per slice and one column per volume. High values mark slices and volumes the tensor explains poorly. |
 | `atlas2subj.nii.gz` | The labels of the atlas chosen with `--atlas` warped into subject space. |
-| `orientation_check.txt` | Header orientation of every input, the axis check against the atlas, and the atlas registration rotation, with any warnings. |
 | `fa2template_*` or `b02template_*` | The ANTs transforms from subject to the atlas template (affine, warp, inverse warp), named after `--atlas_reg_type`. |
 
 ### OPTIMIZED_BVECS (kept)
 
-`dwmri.bval` and `dwmri.bvec` as permuted and sign-flipped by MRtrix3's `dwigradcheck`. These are for QA only: if they differ from `PREPROCESSED/dwmri.bvec`, the gradient table may be misoriented. The PDF's gradient check page shows the comparison. Do not use these files for analysis.
+`dwmri.bval` and `dwmri.bvec` as permuted and sign-flipped by MRtrix3's `dwigradcheck`. These are for QA only: if they differ from `PREPROCESSED/dwmri.bvec`, the gradient table may be misoriented, and the b-vectors are also saved as `PREPROCESSED/dwmri_optimized.bvec`. The PDF's gradient check page shows the comparison. Do not use these files for analysis.
 
 ### TARDIS (kept, only if a T1 was supplied and `--tardis on`, the default)
 

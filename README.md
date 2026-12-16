@@ -5,7 +5,7 @@ This branch adapts PreQual to animal data. Changes from the original:
 * A species preset, `--species squirrel_monkey` (default) or `--species human`, sets every species-dependent default at once: brain masking, atlas, Synb0-DisCo, TARDIS, topup settings, N4 spline distance, tensor glyph page field of view and free water diffusivity. `human` restores the original PreQual values. The `squirrel_monkey` values are **starting values that should be tuned** for your species, voxel size and protocol; runs with it carry a note saying so on the first PDF page. The presets are defined in `SPECIES_PRESETS` in `src/CODE/dtiQA_v7/vars.py`, where a species can be added.
 * Every brain mask is computed with [BEAST](https://github.com/schillkg/BEAST-brain-extraction) (multi-species) instead of FSL bet (`--brain_mask beast/bet`, default from `--species`).
 * ROI statistics use a selectable atlas, by default the VALiDATe29 squirrel monkey atlas (`--atlas validate29/jhu/<your atlas>`). The VALiDATe29 images must be added to `src/SUPPLEMENTAL/atlases/validate29/` before building, see the README there.
-* Header orientation checks against the atlas, reported on the first PDF page and in `STATS/orientation_check.txt`. See [Orientation checks](docs/USER_GUIDE.md#orientation-checks-prequal-a).
+* When `dwigradcheck` finds a better sign or axis order for the b-vectors, the result is also saved as `PREPROCESSED/dwmri_optimized.bvec`, with a warning on the first PDF page. It is not applied to any output.
 * The human-trained Synb0-DisCo and TARDIS stages are off for `--species squirrel_monkey` (`--synb0`, `--tardis` override).
 * Millimetre-based settings scaled for a 0.667 mm squirrel monkey scan by the `squirrel_monkey` preset: topup knot spacing and smoothing (`src/SUPPLEMENTAL/topup_animal.cnf`), N4 spline distance, tensor glyph page view (`vars.py`). **Pay attention to these: they are starting values to tune for your species, voxel size and protocol**, and the free water diffusivity must be lowered for ex vivo data. See [Animal-specific settings to check](docs/USER_GUIDE.md#animal-specific-settings-to-check-prequal-a).
 
@@ -84,7 +84,7 @@ Full list with defaults and explanations: [Options](docs/USER_GUIDE.md#options).
 | `--species squirrel_monkey/human` | Species preset for all species-dependent defaults (animal values should be tuned) | `squirrel_monkey` |
 | `--synb0 raw/stripped/off` | Use the T1 to synthesize a distortion-free b0 (Synb0-DisCo, human-trained) when no reverse phase-encoded scan exists | from `--species` (`off` / human `raw`) |
 | `--tardis on/off` | Regenerate superior/inferior brain slices cut off by the acquisition with TARDIS (human-trained, needs a T1) | from `--species` (`off` / human `on`) |
-| `--atlas name` | Atlas folder in `src/SUPPLEMENTAL/atlases` for ROI statistics and orientation checks | from `--species` (`validate29` / human `jhu`) |
+| `--atlas name` | Atlas folder in `src/SUPPLEMENTAL/atlases` for ROI statistics | from `--species` (`validate29` / human `jhu`) |
 | `--brain_mask beast/bet` | Brain masking method | from `--species` (`beast` / human `bet`) |
 | `--eddy_cuda on/off` | Run eddy on the GPU (requires `--nv`) | `off` |
 | `--denoise on/off`, `--degibbs on/off`, `--rician on/off` | MP-PCA denoising, Gibbs de-ringing, Rician correction | `on`, `off`, `off` |

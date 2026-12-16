@@ -153,7 +153,6 @@ class SharedVars():
         self.STANDARD_T2_FILE = os.path.join(atlas_dir, 'template_b0.nii.gz') # b0 / T2-weighted template for --atlas_reg_type b0
         self.ATLAS_FILE = os.path.join(atlas_dir, 'labels.nii.gz')
         self.ROI_NAMES_FILE = os.path.join(atlas_dir, 'labels.txt') # "<label value> <name>" per line
-        self.ATLAS_MASK_FILE = os.path.join(atlas_dir, 'template_mask.nii.gz') # optional, for the axis check in stats.orientation_check
 
         atlas_info = {}
         atlas_json_file = os.path.join(atlas_dir, 'atlas.json')

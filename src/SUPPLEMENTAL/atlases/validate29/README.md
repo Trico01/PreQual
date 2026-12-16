@@ -7,7 +7,6 @@ Built from the VALiDATe29 release (CC BY 4.0, see `LICENSE.txt`). All files are 
 |---|---|---|
 | `template_fa.nii.gz` | FA template | `VALiDATe7-invivo-fa.nii.gz`: NaN set to 0, masked, clipped to [0, 1] |
 | `template_b0.nii.gz` | b0 template (for `--atlas_reg_type b0`) | `VALiDATe22-t2.nii.gz`: NaN set to 0, masked |
-| `template_mask.nii.gz` | Brain mask, used by the axis check | `VALiDATe-brainmask.nii.gz` |
 | `labels.nii.gz` | White matter labels only (values 19-80, 57 labels) | `VALiDATe3-labels.nii.gz` with the grey matter and ventricle labels set to 0 |
 | `labels.txt` | `<label value> <name>` | `VALiDATe-labels.txt`, white matter part. Label 54 is named `..._branch_II` in the release; renamed `..._branch_I` to match its abbreviation (ILFI) and label 53 |
 

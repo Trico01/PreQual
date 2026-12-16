@@ -46,7 +46,7 @@ def main():
     parser.add_argument('--correct_bias', metavar='on/off', default='off', help='Perform N4 bias field correction as implemented in ANTS (default = off)')
     parser.add_argument('--improbable_mask', metavar='on/off', default='off', help='Create an additional mask on the preprocessed data that omits voxels where the minimum b0 signal is smaller than the minimum diffusion weighted signal (default = on)')
     parser.add_argument('--glyph_type', metavar='tensor/vector', default='tensor', help='In the QA document, visualize the tensor model either as glyphs of the full tensors or as glyphs of the principal eigenvector (default = tensor)')
-    parser.add_argument('--atlas', metavar='name', default=None, help='Atlas for the ROI statistics and the orientation checks: a folder in /SUPPLEMENTAL/atlases (validate29 = VALiDATe29 squirrel monkey, jhu = JHU human white matter) (default = from --species: jhu for human, validate29 for squirrel_monkey)')
+    parser.add_argument('--atlas', metavar='name', default=None, help='Atlas for the ROI statistics: a folder in /SUPPLEMENTAL/atlases (validate29 = VALiDATe29 squirrel monkey, jhu = JHU human white matter) (default = from --species: jhu for human, validate29 for squirrel_monkey)')
     parser.add_argument('--atlas_reg_type', metavar='FA/b0', default='FA', help='Register to the atlas by using the subject FA map or the subject average preprocessed b0 (default = FA)')
     parser.add_argument('--brain_mask', metavar='beast/bet', default=None, help='Brain masking method for every mask in the pipeline: BEAST (deep learning, animal and human) or FSL bet (human) (default = from --species: bet for human, beast for squirrel_monkey)')
     parser.add_argument('--split_outputs', action='store_true', help='Split preprocessed output to match structure of input files (default = do NOT split)')
@@ -374,11 +374,6 @@ def main():
         t1_sform_file, txfm_warning_str = utils.nii_sform(t1_file, sform_dir)
         if not txfm_warning_str == '':
             warning_strs.append(txfm_warning_str)
-
-    # Report the orientation each header claims and check that the diffusion scans agree (see also stats.orientation_check)
-
-    header_report, header_warning_strs = utils.check_header_orientation(dwi_sform_files, t1_sform_file)
-    warning_strs.extend(header_warning_strs)
 
     tf = time.time()
     dt = round(tf - ti)
@@ -856,14 +851,14 @@ def main():
     if not scalar_info_warning_str == '':
         warning_strs.append(scalar_info_warning_str)
 
-    orientation_stats_out_list, orientation_warning_strs = stats.orientation_check(mask_file, header_report, stats_dir, reg_type=params['atlas_reg_type'])
-    warning_strs.extend(orientation_warning_strs)
-
-    stats.stats_out(motion_stats_out_list, cnr_stats_out_list, scalar_stats_out_list + orientation_stats_out_list, stats_dir)
+    stats.stats_out(motion_stats_out_list, cnr_stats_out_list, scalar_stats_out_list, stats_dir)
 
     opt_dir = utils.make_dir(out_dir, 'OPTIMIZED_BVECS')
 
     bvals_corrected_file, bvecs_corrected_file = stats.gradcheck(dwi_preproc_file, bvals_preproc_file, bvecs_preproc_file, mask_file, opt_dir)
+    bvecs_optimized_file = stats.optimized_bvecs(bvals_preproc_file, bvecs_preproc_file, bvecs_corrected_file, preproc_dir)
+    if not bvecs_optimized_file == '':
+        warning_strs.append('dwigradcheck found a better sign or axis order for the b-vectors. It was saved as PREPROCESSED/{} and was NOT applied: the tensors and all other outputs use PREPROCESSED/{}. Please check the input b-vectors (see the Gradient Check page).'.format(os.path.basename(bvecs_optimized_file), os.path.basename(bvecs_preproc_file)))
 
     tf = time.time()
     dt = round(tf - ti)
@@ -1004,6 +999,8 @@ def main():
         dwi_preproc_files = utils.dwi_split(dwi_preproc_file, preproc_volume_prefixes, preproc_dir)
         bvals_preproc_files = utils.bvals_split(bvals_preproc_file, preproc_volume_prefixes, preproc_dir)
         bvecs_preproc_files = utils.bvecs_split(bvecs_preproc_file, preproc_volume_prefixes, preproc_dir)
+        if not bvecs_optimized_file == '':
+            utils.bvecs_split(bvecs_optimized_file, ['{}_optimized'.format(p) for p in preproc_volume_prefixes], preproc_dir)
 
     else:
 
@@ -1093,6 +1090,8 @@ def main():
             utils.remove_file(dwi_preproc_file)
             utils.remove_file(bvals_preproc_file)
             utils.remove_file(bvecs_preproc_file)
+            if not bvecs_optimized_file == '':
+                utils.remove_file(bvecs_optimized_file)
 
     tf = time.time()
     dt = round(tf - ti)
